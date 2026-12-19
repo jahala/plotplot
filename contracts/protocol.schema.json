@@ -30,6 +30,12 @@
     },
     {
       "$ref": "#/$defs/state"
+    },
+    {
+      "$ref": "#/$defs/stop"
+    },
+    {
+      "$ref": "#/$defs/wait"
     }
   ],
   "$defs": {
@@ -316,6 +322,28 @@
         },
         "cursor": {
           "description": "any JSON value the adapter reads back from the next start line"
+        },
+        "found": {
+          "type": "object",
+          "required": [
+            "kept",
+            "total"
+          ],
+          "additionalProperties": false,
+          "description": "optional: the run read a sample the caller chose (its own limit or top N), not the whole window: it kept `kept` of the `total` the source says it holds, or of more than `kept` when the source states no total (null). A runner keeps it beside the run, says the read was a sample, and counts it as no whole read of the window",
+          "properties": {
+            "kept": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "total": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            }
+          }
         }
       }
     },
@@ -416,6 +444,51 @@
             "type": "number"
           },
           "description": "numbers the source gave about the place, under its own field names"
+        }
+      }
+    },
+    "stop": {
+      "type": "object",
+      "required": [
+        "type",
+        "kind"
+      ],
+      "additionalProperties": false,
+      "description": "adapter to runner: optional, the last line before an adapter that cannot go on exits non-zero with no state line, naming why it stopped where only it can know: own-cap (its own cap on the requests it asks, set by the caller, was reached), page-cap (the source's page cut a read the caller did not limit), unreadable (an answer it cannot read). A runner keeps the kind with the run's other reasons; an adapter that writes none stops for a reason the runner cannot name",
+      "properties": {
+        "type": {
+          "const": "stop"
+        },
+        "kind": {
+          "enum": [
+            "own-cap",
+            "page-cap",
+            "unreadable"
+          ]
+        }
+      }
+    },
+    "wait": {
+      "type": "object",
+      "required": [
+        "type",
+        "host",
+        "seconds"
+      ],
+      "additionalProperties": false,
+      "description": "adapter to runner: optional, at any time: the source asked, in an answer's body, that no request go to this host for this many seconds (as Stack Exchange's backoff does). A runner holds the host for that long for every run it makes, as it holds one a Retry-After header names",
+      "properties": {
+        "type": {
+          "const": "wait"
+        },
+        "host": {
+          "type": "string",
+          "pattern": "^[a-z0-9.-]+(:[0-9]+)?$",
+          "description": "the host asked, lowercase, with its port when not the scheme's"
+        },
+        "seconds": {
+          "type": "integer",
+          "minimum": 1
         }
       }
     }
