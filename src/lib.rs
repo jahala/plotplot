@@ -39,6 +39,7 @@ pub mod receipt;
 pub mod redact;
 pub mod sarif;
 pub mod shell;
+pub mod status;
 pub mod table;
 pub mod tool;
 
