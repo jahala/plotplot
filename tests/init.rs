@@ -635,7 +635,7 @@ fn this_repositorys_own_gate_is_the_one_init_writes_for_the_stems_repository() {
     // planted repository gets.
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(".github/workflows/plotplot-check.yml");
     let own = read(&path);
-    let written = plotplot::init::workflow(true);
+    let written = plotplot::init::gate::workflow(true);
     assert!(
         own.starts_with(&written),
         "{} does not begin with what plotplot init writes for the stem's own repository",

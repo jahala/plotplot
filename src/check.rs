@@ -27,18 +27,19 @@
 //! only paths under it come from [`crate::layout`].
 
 use std::fmt::Write as _;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
-use std::sync::mpsc::{self, Receiver};
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
 use crate::bed::Bed;
 use crate::cli::CheckArgs;
-use crate::error::{Error, Result};
+use crate::error::{Error, Result, one_line};
+use crate::git;
 use crate::lock::{self, Lock};
+use crate::process::{Ended, drain, reader, wait_until};
 use crate::{layout, manifest, sarif};
 
 /// Every gate ran, and none of them blocked.
@@ -66,9 +67,6 @@ pub const STEM: &str = "plotplot";
 
 /// The rule of the stem's note saying a range changed no tracked file.
 pub const EMPTY_RANGE: &str = "plotplot/empty-range";
-
-/// How often a waiting run looks to see whether a gate has answered.
-const POLL: Duration = Duration::from_millis(20);
 
 /// How long a gate's output is still collected after the gate itself has ended.
 const DRAIN: Duration = Duration::from_millis(250);
@@ -270,7 +268,7 @@ fn unpinned(root: &Path, gate: &Gate, range: &Range) -> Option<String> {
             range.base, gate.bed
         ));
     };
-    let differs = match lock::pinned_as(root, &gate.bed, judge, lock::platform()) {
+    let differs = match lock::judges::pinned_as(root, &gate.bed, judge, lock::platform()) {
         Ok(None) => return None,
         Ok(Some(differs)) => differs,
         Err(error) => error.to_string(),
@@ -284,23 +282,8 @@ fn unpinned(root: &Path, gate: &Gate, range: &Range) -> Option<String> {
 
 /// The tracked files under `.plotplot/`, which a planted repository never commits.
 fn stems_files_in_the_tree(root: &Path) -> Result<Vec<String>> {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(["ls-files", "-z", "--", layout::PLOTPLOT_DIR])
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|source| Error::Git {
-            command: "git ls-files -- .plotplot".to_owned(),
-            stderr: source.to_string(),
-        })?;
-    if !output.status.success() {
-        return Err(Error::Git {
-            command: "git ls-files -- .plotplot".to_owned(),
-            stderr: manifest::one_line(&String::from_utf8_lossy(&output.stderr)),
-        });
-    }
-    Ok(String::from_utf8_lossy(&output.stdout)
+    let listed = git::text(root, &["ls-files", "-z", "--", layout::PLOTPLOT_DIR])?;
+    Ok(listed
         .split('\0')
         .filter(|path| !path.is_empty())
         .map(str::to_owned)
@@ -317,24 +300,12 @@ fn stems_files_in_the_tree(root: &Path) -> Result<Vec<String>> {
 ///
 /// [`Error::Git`] when git cannot be run, or cannot read `base` as a commit.
 pub fn range_is_empty(root: &Path, base: &str) -> Result<bool> {
-    let spelled = format!("git diff --quiet {base} --");
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(["diff", "--quiet", base, "--"])
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|source| Error::Git {
-            command: spelled.clone(),
-            stderr: source.to_string(),
-        })?;
+    let args = ["diff", "--quiet", base, "--"];
+    let output = git::output(root, &args)?;
     match output.status.code() {
         Some(0) => Ok(true),
         Some(1) => Ok(false),
-        _ => Err(Error::Git {
-            command: spelled,
-            stderr: manifest::one_line(&String::from_utf8_lossy(&output.stderr)),
-        }),
+        _ => Err(git::refused(root, &args, &output)),
     }
 }
 
@@ -604,7 +575,7 @@ fn call(
     let ended = wait_until(&mut child, timeout);
     let deadline = Instant::now() + DRAIN;
     let printed = drain(stdout, deadline);
-    let said = manifest::one_line(&drain(stderr, deadline));
+    let said = one_line(&drain(stderr, deadline));
 
     let code = match ended {
         Ended::Exited(code) => code,
@@ -644,53 +615,6 @@ fn aside(said: &str) -> String {
     } else {
         format!("; it said: {said}")
     }
-}
-
-/// How a gate ended.
-enum Ended {
-    /// It exited; `None` when a signal killed it and there is no code to read.
-    Exited(Option<i32>),
-    /// It was still running at the timeout and was killed.
-    TimedOut,
-    /// The stem could not wait for it.
-    Failed(String),
-}
-
-/// Wait for a gate, killing it at the deadline.
-fn wait_until(child: &mut Child, timeout: Duration) -> Ended {
-    let deadline = Instant::now() + timeout;
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return Ended::Exited(status.code()),
-            Ok(None) => {}
-            Err(source) => return Ended::Failed(source.to_string()),
-        }
-        if Instant::now() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Ended::TimedOut;
-        }
-        std::thread::sleep(POLL);
-    }
-}
-
-/// Read one of a gate's streams to its end, off the thread that waits for the gate.
-fn reader<R: Read + Send + 'static>(source: Option<R>) -> Receiver<String> {
-    let (sender, receiver) = mpsc::channel();
-    if let Some(mut source) = source {
-        std::thread::spawn(move || {
-            let mut bytes = Vec::new();
-            let _ = source.read_to_end(&mut bytes);
-            let _ = sender.send(String::from_utf8_lossy(&bytes).into_owned());
-        });
-    }
-    receiver
-}
-
-/// What a stream carried, or nothing when the pipe outlived the gate that owned it.
-fn drain(stream: Receiver<String>, deadline: Instant) -> String {
-    let left = deadline.saturating_duration_since(Instant::now());
-    stream.recv_timeout(left).unwrap_or_default()
 }
 
 #[cfg(test)]

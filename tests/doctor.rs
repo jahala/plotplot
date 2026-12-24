@@ -223,7 +223,7 @@ fn planted() -> (tempfile::TempDir, tempfile::TempDir) {
         &garden_block::replace_in("# the fixture garden\n", &block).expect("a plantable AGENTS.md"),
     );
 
-    gitconfig::apply(path, &gitconfig::desired(path)).expect("git takes the planted entries");
+    gitconfig::apply(path, &gitconfig::desired()).expect("git takes the planted entries");
 
     (root, home)
 }
@@ -886,7 +886,7 @@ fn doctor_platform(root: &Path, home: &Path, bin: &Path) -> (i32, Vec<(String, S
 
 #[test]
 fn the_platform_table_through_gh_is_four_lines_ending_in_the_gate_job() {
-    let (root, home, bin) = planted_on_github(&plotplot::init::workflow(false));
+    let (root, home, bin) = planted_on_github(&plotplot::init::gate::workflow(false));
     let (code, rows) = doctor_platform(root.path(), home.path(), bin.path());
 
     let lines: Vec<(&str, &str)> = rows
@@ -914,7 +914,7 @@ fn the_platform_table_through_gh_is_four_lines_ending_in_the_gate_job() {
 
 #[test]
 fn a_default_branch_whose_workflow_reports_another_job_fails_the_gate_job_line_alone() {
-    let old = plotplot::init::workflow(false)
+    let old = plotplot::init::gate::workflow(false)
         .replace("\n  garden:\n", "\n  check:\n")
         .replace("    name: garden\n", "    name: plotplot check --strict\n");
     let (root, home, bin) = planted_on_github(&old);

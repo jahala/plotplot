@@ -1,7 +1,7 @@
 //! The three vendor bundles, generated from one input.
 //!
 //! One garden, three dialects. [`generate`] is pure: beds and skill files in, a
-//! [`FileTree`] out, the same bytes every time. [`write`] is the edge that puts that tree on
+//! [`FileTree`] out, the same bytes every time. [`write()`] is the edge that puts that tree on
 //! disk, and [`diff`] reads a directory back and says how it differs, which is how `doctor`
 //! knows a bundle is still the one the stem would generate today.
 //!
@@ -25,6 +25,7 @@ use std::path::{Path, PathBuf};
 
 use crate::bed::Bed;
 use crate::error::{Error, Result};
+use crate::files;
 use crate::harness::Harness;
 use crate::lock::read_lock;
 use crate::{layout, manifest};
@@ -115,15 +116,9 @@ pub fn write(tree: &FileTree, root: &Path) -> Result<Vec<PathBuf>> {
     for (relative, bytes) in &tree.0 {
         let path = root.join(relative);
         if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).map_err(|source| Error::Io {
-                path: parent.to_path_buf(),
-                source,
-            })?;
+            fs::create_dir_all(parent).map_err(Error::io(parent))?;
         }
-        fs::write(&path, bytes).map_err(|source| Error::Io {
-            path: path.clone(),
-            source,
-        })?;
+        fs::write(&path, bytes).map_err(Error::io(&path))?;
         written.push(path);
     }
     written.sort();
@@ -185,13 +180,10 @@ pub fn diff(tree: &FileTree, root: &Path) -> Result<Vec<Difference>> {
     let mut differences = Vec::new();
     for (relative, bytes) in &tree.0 {
         let path = root.join(relative);
-        match fs::read(&path) {
-            Ok(found) if found == *bytes => {}
-            Ok(_) => differences.push(Difference::Changed(relative.clone())),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                differences.push(Difference::Missing(relative.clone()));
-            }
-            Err(source) => return Err(Error::Io { path, source }),
+        match files::bytes_if_present(&path)? {
+            Some(found) if found == *bytes => {}
+            Some(_) => differences.push(Difference::Changed(relative.clone())),
+            None => differences.push(Difference::Missing(relative.clone())),
         }
     }
     for relative in files_under(root)? {
@@ -228,18 +220,12 @@ fn collect_files(directory: &Path, relative: &Path, files: &mut Vec<PathBuf>) ->
         }
     };
     for entry in entries {
-        let entry = entry.map_err(|source| Error::Io {
-            path: directory.to_path_buf(),
-            source,
-        })?;
+        let entry = entry.map_err(Error::io(directory))?;
         let child = relative.join(entry.file_name());
         if child == Path::new(BINARY_DIR) {
             continue;
         }
-        let kind = entry.file_type().map_err(|source| Error::Io {
-            path: entry.path(),
-            source,
-        })?;
+        let kind = entry.file_type().map_err(Error::io(&entry.path()))?;
         if kind.is_dir() {
             collect_files(&entry.path(), &child, files)?;
         } else {
@@ -369,16 +355,10 @@ pub fn read_skills(root: &Path, beds: &[Bed]) -> Result<Vec<SkillFile>> {
         // under the bed's `artifact/` directory by `lock verify`; the cached manifest beside
         // it is a copy, not the artifact root.
         let path = layout::bed_artifact(root, &bed.name).join(relative);
-        let content = match fs::read_to_string(&path) {
-            Ok(content) => content,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                return Err(Error::Bed {
-                    bed: bed.name.clone(),
-                    problem: format!("declares a skill at {}, which is not there", path.display()),
-                });
-            }
-            Err(source) => return Err(Error::Io { path, source }),
-        };
+        let content = files::read_if_present(&path)?.ok_or_else(|| Error::Bed {
+            bed: bed.name.clone(),
+            problem: format!("declares a skill at {}, which is not there", path.display()),
+        })?;
         skills.push(SkillFile {
             bed: bed.name.clone(),
             content,
@@ -398,10 +378,7 @@ pub fn read_skills(root: &Path, beds: &[Bed]) -> Result<Vec<SkillFile>> {
 ///
 /// [`Error::Io`] when the operating system will not say where the running binary is.
 pub fn running_stem() -> Result<PathBuf> {
-    std::env::current_exe().map_err(|source| Error::Io {
-        path: PathBuf::from(env!("CARGO_PKG_NAME")),
-        source,
-    })
+    std::env::current_exe().map_err(Error::io(&PathBuf::from(env!("CARGO_PKG_NAME"))))
 }
 
 /// Copy the running stem into a bundle's `bin/plotplot` and make it runnable, so every hook
@@ -413,53 +390,11 @@ pub fn running_stem() -> Result<PathBuf> {
 fn install_stem(stem_binary: &Path, bundle: &Path) -> Result<PathBuf> {
     let path = bundle.join(STEM_BINARY);
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|source| Error::Io {
-            path: parent.to_path_buf(),
-            source,
-        })?;
+        fs::create_dir_all(parent).map_err(Error::io(parent))?;
     }
-    fs::copy(stem_binary, &path).map_err(|source| Error::Io {
-        path: path.clone(),
-        source,
-    })?;
-    make_executable(&path)?;
+    fs::copy(stem_binary, &path).map_err(Error::io(&path))?;
+    files::make_executable(&path)?;
     Ok(path)
-}
-
-/// Give a file the bit that lets a harness, git or the dispatcher run it.
-///
-/// # Errors
-///
-/// [`Error::Io`] naming the file whose permissions could not be read or set.
-#[cfg(unix)]
-pub(crate) fn make_executable(path: &Path) -> Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-
-    let mut permissions = fs::metadata(path)
-        .map_err(|source| Error::Io {
-            path: path.to_path_buf(),
-            source,
-        })?
-        .permissions();
-    permissions.set_mode(0o755);
-    fs::set_permissions(path, permissions).map_err(|source| Error::Io {
-        path: path.to_path_buf(),
-        source,
-    })
-}
-
-/// On a platform with no executable bit the stem says it cannot make the file runnable,
-/// rather than writing a bundle whose hooks will never fire or placing a judge nothing can
-/// call.
-#[cfg(not(unix))]
-pub(crate) fn make_executable(path: &Path) -> Result<()> {
-    Err(Error::Io {
-        path: path.to_path_buf(),
-        source: std::io::Error::new(
-            std::io::ErrorKind::Unsupported,
-            "this platform has no executable bit, so the stem cannot make this file runnable",
-        ),
-    })
 }
 
 /// The events every friction kind derives from, per `contracts/friction-profile.md`'s

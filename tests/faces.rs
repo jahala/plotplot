@@ -1,7 +1,7 @@
 //! The stem's own hook-time faces, at the level of the files they write.
 //!
 //! The pure decisions live beside their code in unit tests; this file drives `friction::emit`
-//! and `receipt::draft` against a temporary repository root, because what those two owe the
+//! and `receipt::drafting::draft` against a temporary repository root, because what those two owe the
 //! garden is bytes on disk in the places `layout.rs` names.
 
 use std::collections::BTreeMap;
@@ -22,7 +22,7 @@ const PINNED_MONTH: &str = "2026-09";
 /// A clock the test pins, so a record's `time` is a value and not a moving target.
 struct Pinned(&'static str);
 
-impl friction::Now for Pinned {
+impl plotplot::clock::Now for Pinned {
     fn rfc3339_utc(&self) -> String {
         self.0.to_owned()
     }
@@ -198,7 +198,8 @@ fn session_end_emission_completes_under_two_hundred_milliseconds() {
 fn the_draft_carries_what_the_payload_says_and_nulls_what_it_does_not() {
     let temp = tempfile::tempdir().expect("a temporary root");
     let root = temp.path();
-    let path = receipt::draft(root, &fixture(Harness::Claude, "SessionEnd")).expect("draft");
+    let path =
+        receipt::drafting::draft(root, &fixture(Harness::Claude, "SessionEnd")).expect("draft");
     assert_eq!(path, layout::receipt_draft(root, CLAUDE_SESSION));
 
     let draft = read_draft(&path);
@@ -220,10 +221,10 @@ fn a_second_draft_for_one_session_overwrites_the_first() {
     let root = temp.path();
     let end = fixture(Harness::Claude, "SessionEnd");
 
-    let first = receipt::draft(root, &end).expect("draft");
+    let first = receipt::drafting::draft(root, &end).expect("draft");
     let before = fs::read_to_string(&first).expect("the first draft");
     run_claude_session(root, &Pinned(PINNED));
-    let second = receipt::draft(root, &end).expect("draft");
+    let second = receipt::drafting::draft(root, &end).expect("draft");
 
     assert_eq!(first, second);
     let after = fs::read_to_string(&second).expect("the second draft");
@@ -246,7 +247,8 @@ fn a_friction_state_gives_the_draft_its_tool_counts_and_its_summary_digest() {
         fs::read(layout::friction_state(root, CLAUDE_SESSION)).expect("the state file");
     let expected = hex::encode(Sha256::digest(&state_bytes));
 
-    let path = receipt::draft(root, &fixture(Harness::Claude, "SessionEnd")).expect("draft");
+    let path =
+        receipt::drafting::draft(root, &fixture(Harness::Claude, "SessionEnd")).expect("draft");
     let draft = read_draft(&path);
 
     let counts: BTreeMap<String, u64> =
@@ -264,7 +266,7 @@ fn a_draft_for_a_payload_with_no_session_is_refused_rather_than_guessed() {
     let json = r#"{"hook_event_name":"SessionEnd","cwd":"/work/repo","reason":"clear"}"#;
     let payload = parse_payload(Harness::Claude, json).expect("a parsed payload");
 
-    assert!(receipt::draft(root, &payload).is_err());
+    assert!(receipt::drafting::draft(root, &payload).is_err());
     assert!(!layout::plotplot_dir(root).exists());
 }
 
@@ -279,7 +281,7 @@ fn every_harness_drafts_under_its_own_session_id() {
         let root = temp.path();
         let payload = fixture(harness, event);
         let session = payload.session_id.clone().expect("a fixture session id");
-        let path = receipt::draft(root, &payload).expect("draft");
+        let path = receipt::drafting::draft(root, &payload).expect("draft");
         assert_eq!(path, layout::receipt_draft(root, &session));
         let draft = read_draft(&path);
         assert_eq!(draft["harness"]["name"], name);

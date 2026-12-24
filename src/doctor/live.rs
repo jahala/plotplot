@@ -22,7 +22,6 @@
 //! runs the real thing against real binaries, which is the only place the claim is earned.
 
 use std::collections::BTreeMap;
-use std::fmt::Write as _;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -32,9 +31,13 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use crate::deny::Rule;
-use crate::error::{Error, Result};
-use crate::friction::{Kind, Record, harness_label};
+use crate::error::{Error, Result, one_line};
+use crate::files;
+use crate::friction::record::{Kind, Record};
 use crate::harness::Harness;
+use crate::harness::harness_label;
+use crate::process::Ran;
+use crate::table::{LiveFinding, Verdict};
 use crate::{install, layout};
 
 /// The program every session is driven through.
@@ -88,42 +91,6 @@ pub const PROVIDER_TROUBLE: [&str; 6] = [
 
 // ---------------------------------------------------------------------------------- findings
 
-/// What live mode can say about one question.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Verdict {
-    /// Proved, by a file the dispatcher wrote.
-    Ok,
-    /// The session ran and the proof is not there.
-    Fail,
-    /// No session to judge: the harness is not planted here, or the vendor would not run.
-    Unavailable,
-}
-
-impl Verdict {
-    /// The word the table prints.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Verdict::Ok => "ok",
-            Verdict::Fail => "fail",
-            Verdict::Unavailable => "unavailable",
-        }
-    }
-}
-
-impl std::fmt::Display for Verdict {
-    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        out.write_str(self.as_str())
-    }
-}
-
-/// One live question, its answer, and the record or the reason behind it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LiveFinding {
-    pub check: &'static str,
-    pub verdict: Verdict,
-    pub detail: String,
-}
-
 /// The four lines one harness can earn, in the order the table prints them.
 ///
 /// Spelled out rather than formatted so every name is a `&'static str` and the table's first
@@ -166,58 +133,7 @@ fn finding(check: &'static str, verdict: Verdict, detail: impl Into<String>) -> 
     }
 }
 
-/// The live table: check, verdict, detail, in three aligned columns.
-pub fn render(findings: &[LiveFinding]) -> String {
-    let width = findings
-        .iter()
-        .map(|finding| finding.check.len())
-        .max()
-        .unwrap_or_default();
-
-    let mut table = String::new();
-    for finding in findings {
-        let _ = writeln!(
-            table,
-            "{:width$}  {:11}  {}",
-            finding.check,
-            finding.verdict.as_str(),
-            finding.detail
-        );
-    }
-    table
-}
-
-/// Whether any live question was answered `fail`: a session that ran and did not prove.
-///
-/// `unavailable` is not a failure. A vendor that will not run is a fact about the machine,
-/// and reporting it as a broken stem would teach a reader to ignore the exit code.
-pub fn failed(findings: &[LiveFinding]) -> bool {
-    findings
-        .iter()
-        .any(|finding| finding.verdict == Verdict::Fail)
-}
-
 // ------------------------------------------------------------------------------ the seam
-
-/// What one external command answered: umbel here, gh for the platform (`crate::platform`).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Ran {
-    pub code: i32,
-    pub stdout: String,
-    pub stderr: String,
-}
-
-impl Ran {
-    /// The first line with anything on it, which is the program's own word about what
-    /// happened; on an umbel timeout the pane snapshot follows it and is read separately.
-    pub fn first_line(&self) -> Option<&str> {
-        self.stderr
-            .lines()
-            .chain(self.stdout.lines())
-            .map(str::trim)
-            .find(|line| !line.is_empty())
-    }
-}
 
 /// Driving one session. The real implementation runs `umbel`; a test double plays back
 /// recorded output so the parsing and the verdict can be judged without a vendor.
@@ -331,7 +247,7 @@ pub fn planted(harness: Harness, config: Option<&str>) -> std::result::Result<St
         return Err(format!("not planted here: {file} is not there"));
     };
     let document: Value = serde_json::from_str(text)
-        .map_err(|error| format!("{file}: {}", crate::manifest::one_line(&error.to_string())))?;
+        .map_err(|error| format!("{file}: {}", one_line(&error.to_string())))?;
 
     if harness == Harness::Claude {
         let id = format!("{}@{}", crate::bundle::BUNDLE_NAME, install::MARKETPLACE);
@@ -525,35 +441,10 @@ fn for_session(session: Option<&str>) -> String {
 
 /// Every journal file's length now, so what one session added can be told from what was there.
 fn offsets(root: &Path) -> Result<BTreeMap<PathBuf, u64>> {
-    let directory = layout::friction_dir(root);
-    let entries = match fs::read_dir(&directory) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(BTreeMap::new());
-        }
-        Err(source) => {
-            return Err(Error::Io {
-                path: directory,
-                source,
-            });
-        }
-    };
-
     let mut lengths = BTreeMap::new();
-    for entry in entries {
-        let path = entry
-            .map_err(|source| Error::Io {
-                path: directory.clone(),
-                source,
-            })?
-            .path();
+    for path in files::entries(&layout::friction_dir(root))? {
         if path.extension().is_some_and(|kind| kind == "jsonl") {
-            let length = fs::metadata(&path)
-                .map_err(|source| Error::Io {
-                    path: path.clone(),
-                    source,
-                })?
-                .len();
+            let length = fs::metadata(&path).map_err(Error::io(&path))?.len();
             lengths.insert(path, length);
         }
     }
@@ -571,10 +462,7 @@ pub struct Appended {
 fn appended(root: &Path, before: &BTreeMap<PathBuf, u64>) -> Result<Appended> {
     let mut gained = Appended::default();
     for (path, length) in offsets(root)? {
-        let bytes = fs::read(&path).map_err(|source| Error::Io {
-            path: path.clone(),
-            source,
-        })?;
+        let bytes = fs::read(&path).map_err(Error::io(&path))?;
         // A journal that shrank was rewritten under us; everything in it is new.
         let from = before.get(&path).copied().unwrap_or_default().min(length);
         let tail = bytes.get(from as usize..).unwrap_or_default();
@@ -593,33 +481,14 @@ fn appended(root: &Path, before: &BTreeMap<PathBuf, u64>) -> Result<Appended> {
 
 /// The session ids `.plotplot/receipts/drafts/` holds a draft for.
 fn drafts(root: &Path) -> Result<Vec<String>> {
-    let directory = layout::receipt_drafts_dir(root);
-    let entries = match fs::read_dir(&directory) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(source) => {
-            return Err(Error::Io {
-                path: directory,
-                source,
-            });
-        }
-    };
-
     let mut held = Vec::new();
-    for entry in entries {
-        let path = entry
-            .map_err(|source| Error::Io {
-                path: directory.clone(),
-                source,
-            })?
-            .path();
+    for path in files::entries(&layout::receipt_drafts_dir(root))? {
         if path.extension().is_some_and(|kind| kind == "json")
             && let Some(session) = path.file_stem().and_then(|stem| stem.to_str())
         {
             held.push(session.to_owned());
         }
     }
-    held.sort();
     Ok(held)
 }
 
@@ -743,12 +612,7 @@ fn session_id(records: &[Record], harness: Harness) -> Option<String> {
 
 /// The harness's project-scope configuration, when this repository has one.
 fn read_project_scope(root: &Path, harness: Harness) -> Result<Option<String>> {
-    let path = root.join(project_scope(harness));
-    match fs::read_to_string(&path) {
-        Ok(text) => Ok(Some(text)),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(source) => Err(Error::Io { path, source }),
-    }
+    files::read_if_present(&root.join(project_scope(harness)))
 }
 
 /// Every chosen harness, one after another.
@@ -779,6 +643,7 @@ pub fn probe_all(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::table::{failed, render};
     use std::cell::RefCell;
 
     /// A driver that answers from recorded umbel output and remembers what it was asked.

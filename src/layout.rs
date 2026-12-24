@@ -8,10 +8,14 @@
 use std::path::{Path, PathBuf};
 
 use crate::bed::GitHook;
+use crate::error::{Error, Result};
 use crate::harness::Harness;
 
 /// The directory holding everything the stem writes for itself.
 pub const PLOTPLOT_DIR: &str = ".plotplot";
+/// Where the pull request gate lives.
+pub const WORKFLOW: &str = ".github/workflows/plotplot-check.yml";
+
 /// The directory `core.hooksPath` points at.
 pub const GITHOOKS_DIR: &str = ".githooks";
 /// The lockfile's name, at the repository root and committed.
@@ -172,6 +176,28 @@ pub fn receipt_sealed_dir(root: &Path, commit: &str) -> PathBuf {
 /// One sealed draft, under the commit whose receipt folded it in.
 pub fn receipt_sealed(root: &Path, commit: &str, session_id: &str) -> PathBuf {
     receipt_sealed_dir(root, commit).join(format!("{session_id}.json"))
+}
+
+/// A session id safe to spell inside a file name, or an error naming why it is not.
+///
+/// The id arrives from a harness, so it is input: a `/` or a `..` in it would put the state
+/// file somewhere other than `.plotplot/friction/state/`.
+pub fn session_file_name(session: &str) -> Result<&str> {
+    let usable = !session.is_empty()
+        && session.len() <= 128
+        && session
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        && !session.starts_with('.');
+    if usable {
+        Ok(session)
+    } else {
+        Err(Error::Harness {
+            problem: format!(
+                "the session id {session:?} is not a name the stem can write a file under"
+            ),
+        })
+    }
 }
 
 #[cfg(test)]

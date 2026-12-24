@@ -273,6 +273,42 @@ fn json_string(text: &str) -> String {
     Value::String(text.to_owned()).to_string()
 }
 
+/// The `plotplot.harness` value for a vendor, as the profile spells it.
+pub fn harness_label(harness: Harness) -> &'static str {
+    match harness {
+        Harness::Claude => "claude-code",
+        Harness::Gemini => "gemini-cli",
+        Harness::Codex => "codex-cli",
+    }
+}
+
+/// The harness's own version, when the payload carries one.
+///
+/// None of the three vendors put it in a hook payload as of the versions in the brief's §5,
+/// so this is `None` in practice; the key it reads is the one a vendor would use if it
+/// started, and the profile omits `plotplot.harness.version` rather than nulling it.
+pub fn harness_version(payload: &Payload) -> Option<String> {
+    let raw = payload.raw.as_object()?;
+    if let Some(version) = raw.get("harness_version").and_then(Value::as_str) {
+        return Some(version.to_owned());
+    }
+    raw.get("harness")?
+        .get("version")?
+        .as_str()
+        .map(str::to_owned)
+}
+
+/// The token counts a payload carries, input then output; never estimated.
+///
+/// Read from a `usage` object with `input_tokens` and `output_tokens`. No installed harness
+/// puts usage in a session-end payload today, so both are `None` on every fixture; a vendor
+/// that starts is a change here and nowhere else.
+pub fn usage_tokens(payload: &Payload) -> (Option<u64>, Option<u64>) {
+    let usage = payload.raw.get("usage");
+    let count = |key: &str| usage.and_then(|u| u.get(key)).and_then(Value::as_u64);
+    (count("input_tokens"), count("output_tokens"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

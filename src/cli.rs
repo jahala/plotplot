@@ -51,7 +51,7 @@ pub enum Face {
     Check(CheckArgs),
     /// Prove the garden is planted: one line per check, exit 0 when every check passes.
     Doctor(DoctorArgs),
-    /// Replace every secret in the text on stdin with [REDACTED] and write it to stdout.
+    /// Replace every secret in the text on stdin with `[REDACTED]` and write it to stdout.
     Redact(RedactArgs),
     /// The pinned judges `garden.lock` names.
     Lock {
