@@ -7,9 +7,9 @@
   Every value must be stated in the source materials (design system docs,
   CSS, component libraries). Do not invent a scale the brand never defined:
   a missing token is flagged, not guessed.
-  export-tokens.sh reads the Token and Value columns below, and check.sh
+  petals tokens reads the Token and Value columns below, and petals check
   holds pages to the radius, stroke and shadow values. A value that is prose
-  rather than a CSS value is skipped. A token becomes --PREFIX-<token>
+  rather than a CSS value is skipped and named. A token becomes --PREFIX-<token>
   (PREFIX as in colors.md); keep the radius-, stroke- and shadow- names.
 -->
 
@@ -39,12 +39,10 @@ and the full CSS value of each recipe.
 <!-- A brand with a dark theme that states its night shadows adds a Night
      column after Value: | Token | Value | Night | Usage |. Each cell is the
      recipe's full CSS value in the dark theme, as the source states it.
-     export-tokens.sh writes it into the [data-theme="dark"] block of
-     tokens.css and the dark group of tokens.json, and check.sh holds a
+     petals tokens writes it into the dark tokens, and petals check holds a
      page's dark-theme box-shadows to it. Leave a cell empty when the source
      gives no night value for that recipe, and leave the column out when it
-     gives none: no night value is guessed, and without a dark theme in
-     colors.md the column is not read. -->
+     gives none. Without a dark theme in colors.md the column is not read. -->
 
 | Token | Value | Usage |
 |-------|-------|-------|

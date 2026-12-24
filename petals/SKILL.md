@@ -12,7 +12,7 @@ description: >-
 
 # petals: brand that agents read
 
-The brand lives in `.brand/` at the project root. Read it before you build, and check what you built. This file holds what every task needs; each rarer task has its own reference, listed at the end. Paths to `scripts/`, `references/` and `templates/` are relative to this file.
+The brand lives in `.brand/` at the project root. Read it before you build, and check what you built. This file holds what every task needs; each rarer task has its own reference, listed at the end. Paths to `references/` and `templates/` are relative to this file. `petals` is a command; when it is not on the PATH, it is `bin/petals` next to this file.
 
 ## Before you build
 
@@ -45,10 +45,10 @@ These are not negotiable. Breaking one is a brand error.
 Run the check on every file you made or changed:
 
 ```
-bash scripts/check.sh <file>
+petals check <file>
 ```
 
-Fix every error. Exit 0 is clean or warnings only, exit 1 is at least one error, and exit 3 means the check could not judge and says why. Exit 3 is never a pass. The script cannot judge typography roles, tone, chart series order or a stale brand book; that part is yours, in `references/check.md`.
+Fix every error. Exit 0 is clean or warnings only, and 1 is at least one error. Any other exit means nothing was judged, and the message says why; that is never a pass. The command cannot judge typography roles, tone, chart series order or a stale brand book. That part is yours, in `references/check.md`.
 
 ## Commands
 
@@ -56,24 +56,25 @@ Fix every error. Exit 0 is clean or warnings only, exit 1 is at least one error,
 |---------|--------------|------|
 | `/petals init <folder>` | Extract a brand from a folder of guidelines into `.brand/` | `references/init.md`, `references/extraction-guide.md` |
 | `/petals init --from <repo-url>` | Fetch `.brand/` from a central brand repository | `references/init.md` |
-| `/petals check [file]` | Check a file against the brand; with no file, check for brand drift | `references/check.md`, `references/update.md` |
+| `/petals check [file]` | Check a file against the brand; with no file, see whether the brand has a newer version (`petals drift`) | `references/check.md`, `references/update.md` |
 | `/petals voice <text>` | Check copy against `.brand/voice.md` | `references/voice-guide.md` |
 | `/petals color <name>` | Look up a colour in `.brand/colors.md` | `.brand/colors.md` |
-| `/petals token <format>` | Export tokens (css, dtcg) with `scripts/export-tokens.sh`; `--check` exits 1 and lists every token the files and the markdown disagree on | `scripts/export-tokens.sh` |
+| `/petals tokens` | Write `tokens.css` and `tokens.json` with `petals tokens`; `--check` lists every token the files and the markdown disagree on | `references/extraction-guide.md` |
+| `/petals accents` | Name product accents that may look alike, and the colours still free, with `petals accents` | `references/brand-architecture.md` |
 | `/petals update` | Sync `.brand/` with the central brand, keeping project overrides | `references/update.md` |
 | `/petals logo [variant]` | Give the path of the right logo file | `references/logo.md` |
 | `/petals book` | Render `.brand/` as one self-contained brand book page | `references/book-guide.md` |
-| `/petals review <page> [--note <text>]...` | Open pages in the owner's browser behind an index; `--stop` ends it and leaves nothing behind | `scripts/review.sh` |
+| `/petals review <page> [--note <text>]...` | Open pages in the owner's browser behind an index; `--stop` ends it and leaves nothing behind | `petals review --help` |
 
 ## References
 
 | When you need | Read |
 |---------------|------|
-| To install petals, find its scripts, or run it in CI | `references/setup.md` |
+| To install petals or run it in CI | `references/setup.md` |
 | The umbrella and product layers | `references/brand-architecture.md` |
 | The gate, the git hooks, the edit-time hook | `references/guardrails.md` |
 | The `.petalsrc` file | `references/petalsrc.md` |
 | Component contracts: where they live, how to write one | `references/components.md` |
-| To judge a colour finding (exclusions, contrast) | `references/color-audit-guide.md` |
+| To judge a colour finding (what counts, contrast) | `references/color-audit-guide.md` |
 | A rare task: a product frame, a bed page | `references/recipes.md` |
 | The empty forms for each brand file | `templates/` |

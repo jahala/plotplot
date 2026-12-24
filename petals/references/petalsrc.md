@@ -1,28 +1,24 @@
 # .petalsrc Format
 
-`.petalsrc` is a YAML file at the project root. It records the brand source, current version, and project-level overrides.
+`.petalsrc` is a YAML file at the project root. It records where the brand comes from, its version and what this project changes in it.
 
 ```yaml
-# .petalsrc — Project brand configuration
 brand:
-  # The URL or path to the central brand repository
+  # The brand repository: an address git can clone, or a folder
   source: github.com/company/brand
 
   # The version tag currently fetched (e.g., v1.2.0)
   version: v1.2.0
 
-  # Project-level overrides. Non-null values are preserved during /petals update.
-  # Null values inherit from the central brand on each update.
-  # Keys are flattened dot-separated paths into .brand/ files.
-  overrides:
-    # Example: override the primary color for a campaign
-    # colors.primary: "#FFD700"
+  # In a brand family: the product this project is, or - for the umbrella alone
+  product: acme-cloud
 
-    # Example: track but don't override the body font (inherits from central)
-    # typography.body: null
+  # What this project changes in the brand
+  overrides:
+    colors.primary: "#FFD700"
 ```
 
-### Stages: mockups and production
+## Stages: mockups and production
 
 A file is production unless `.petalsrc` declares its path a mockup:
 
@@ -32,22 +28,26 @@ stages:
     - docs/designs/**
 ```
 
-Content-truth findings (placeholder copy, 555 numbers, `example.com` addresses, John or Jane Doe, `href="#"`) are **errors** in production and **notes** in a mockup, where believable filler is how a design gets judged. Brand rules are the same in both stages. `check.sh --stage mockup|production` overrides the configured stage. Text inside `<pre>`, inline `<code>` and comments is not copy, and in a markdown file neither are fenced code blocks or inline code: no rule judges quoted output.
+Content-truth findings (placeholder copy, 555 numbers, `example.com` addresses, John or Jane Doe, `href="#"`) are **errors** in production and **notes** in a mockup, where believable filler is how a design gets judged. Brand rules are the same in both stages. `petals check --stage mockup|production` overrides the configured stage. Text inside `<pre>`, inline `<code>` and comments is not copy, and in a markdown file neither are fenced code blocks or inline code: no rule judges quoted output.
 
-### Override key conventions
+## Overrides
 
-Override keys use dot-separated paths that map to fields in `.brand/` markdown files:
+`petals overrides` applies them after a fetch, and names each key it skipped with the reason.
 
-| Key | Maps to | File |
-|-----|---------|------|
-| `colors.primary` | Primary hex value | `.brand/colors.md` |
-| `colors.accent` | Accent hex value | `.brand/colors.md` |
-| `typography.heading` | Heading font family | `.brand/typography.md` |
-| `typography.body` | Body font family | `.brand/typography.md` |
-| `typography.mono` | Mono font family | `.brand/typography.md` |
-| `voice.terms` | Project-specific forbidden terms (appended as JSON array of {term, reason, use_instead} objects) | `.brand/voice.md` |
+| Key | What it changes |
+|-----|---------|
+| `colors.<role>` | The role's light colour in `colors.md`, in its table rows and its CSS block. The role is the token's name without the prefix: `primary`, `accent`, `text-soft`. |
+| `typography.<role>` | The role's family in `typography.md`: `heading`, `body`, `code`. |
+| `voice.terms` | Extra forbidden terms, as a JSON list of `{"term", "reason", "use_instead"}`. They are added to the brand's own. |
 
-### Value semantics
+A value wins over the brand at every update. `null` records that you thought about the key and take the brand's value.
 
-- **Non-null string**: This value is preserved during updates. The central brand's value for this key is ignored.
-- **null**: This key is tracked but not overridden. The central brand's value flows through on each update.
+## Paths the gate skips
+
+`petals gate` and the git hooks skip paths listed here:
+
+```yaml
+gate:
+  exclude:
+    - vendor/**
+```

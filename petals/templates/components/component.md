@@ -4,7 +4,7 @@
 
 ## Home
 
-The one place this component is built. Every other file uses it from here.
+Where this component is built: one row, or one for each kind of page when the framework splits them (a React component and a stylesheet, for example). Every other file uses it from here.
 
 | File | Class | Covers |
 |------|-------|--------|
@@ -12,7 +12,7 @@ The one place this component is built. Every other file uses it from here.
 
 - **File** is the path from the project root.
 - **Class** is the class (or component name) a use of it carries.
-- **Covers** lists the raw elements it replaces, as CSS selectors (`button`, `input[type=checkbox]`). A raw one of these outside the home is a rebuild.
+- **Covers** lists the raw elements it replaces, as CSS selectors (`button`, `input[type=checkbox]`). A raw one of these is a rebuild, unless it carries the class of any home or stands in a home's own file.
 
 ## Owns and does not own
 
@@ -33,7 +33,7 @@ Every state the component must show. A preview shows each one.
 
 ## Tokens
 
-Every value comes from a token the brand defines in `tokens.css`. Name each one; never write a raw value.
+Every value comes from a token the brand defines in `tokens.css`. Name each one; never write a raw value. A token with an opacity, such as `bg-primary/10`, is written `--pp-primary @ 10%`.
 
 | Use | Token |
 |-----|-------|

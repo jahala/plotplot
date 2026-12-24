@@ -6,14 +6,16 @@
   Every value must be stated in the source materials (design system docs,
   CSS, grid specs). Do not invent a scale the brand never defined: a missing
   value is flagged, not guessed.
-  export-tokens.sh reads the Token and Value columns below; a value that is
-  prose rather than a CSS length is skipped.
+  petals tokens reads the Token and Value columns below; a value that is
+  prose rather than a CSS length is skipped and named.
 -->
 
 ## Spacing Scale
 
 <!-- One row per step. Token is a short name (sm, md, 2xl), which becomes
-     --PREFIX-space-<token> (PREFIX as in colors.md). Value is a length such as 16px. -->
+     --PREFIX-space-<token> (PREFIX as in colors.md). A token has letters,
+     digits and hyphens only, so write a half step such as 2.5 as 2-5. Value
+     is a length such as 16px. -->
 
 | Token | Value | Usage |
 |-------|-------|-------|
@@ -35,8 +37,8 @@ State the rule if the scale is generative (e.g. "multiples of 4px").
 ## Breakpoints
 
 <!-- One row per breakpoint. Breakpoint is the width in px; Token names it,
-     which gives --PREFIX-breakpoint-<token>. check.sh flags a @media width
-     not listed here. -->
+     which gives --PREFIX-breakpoint-<token>. petals check warns about a
+     @media width not listed here. -->
 
 | Breakpoint | Token | What changes |
 |------------|-------|--------------|

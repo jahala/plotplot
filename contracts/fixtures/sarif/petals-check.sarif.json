@@ -2,6 +2,13 @@
   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
   "runs": [
     {
+      "properties": {
+        "brand": "plotplot",
+        "folder": ".brand at main~1",
+        "product": "",
+        "productFrom": ".petalsrc product: -",
+        "version": "v1.9.0"
+      },
       "results": [
         {
           "level": "note",
@@ -193,6 +200,24 @@
               }
             },
             {
+              "id": "tokens/drifted",
+              "shortDescription": {
+                "text": "A brand token written into the page with another value"
+              }
+            },
+            {
+              "id": "tokens/undefined",
+              "shortDescription": {
+                "text": "A custom property used but never defined"
+              }
+            },
+            {
+              "id": "tokens/unknown",
+              "shortDescription": {
+                "text": "A custom property under the brand's prefix that the brand does not define"
+              }
+            },
+            {
               "id": "typography/family",
               "shortDescription": {
                 "text": "A font family outside typography.md"
@@ -202,6 +227,18 @@
               "id": "typography/faux-style",
               "shortDescription": {
                 "text": "A weight or italic the face does not have"
+              }
+            },
+            {
+              "id": "typography/role-weight",
+              "shortDescription": {
+                "text": "A heading in a weight the brand does not give headings"
+              }
+            },
+            {
+              "id": "typography/type-scale",
+              "shortDescription": {
+                "text": "An arbitrary type size off the type scale"
               }
             },
             {
@@ -234,7 +271,8 @@
                 "text": "A synonym where the brand has a canonical term"
               }
             }
-          ]
+          ],
+          "version": "0.3.0"
         }
       }
     }

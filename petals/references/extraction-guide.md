@@ -1,4 +1,4 @@
-# Extraction Guide — `/petals init` Process
+# Extraction guide: `/petals init`
 
 This document defines the structured process for the `/petals init <folder | url>` subcommand. Follow these steps in order. Deviate only when you encounter an edge case documented in Section 7.
 
@@ -11,6 +11,7 @@ Expected types and how to handle them:
 - .md, .txt, .html → Read as text
 - .json, .yaml, .yml → Parse as structured data
 - .css, .scss → Parse design tokens
+- package.json, component files → Icon library, theme packages, shared controls (sections 5b to 5d)
 - .svg → Read text content, then copy verbatim to assets/
 - .png, .jpg, .jpeg, .webp, .gif → Copy verbatim to assets/
 - .ttf, .woff, .woff2 → Catalog metadata (family, weight from filename), copy to assets/
@@ -152,26 +153,42 @@ For each output file, read the corresponding template from `petals/templates/`:
 | `.brand/components.md` | `petals/templates/components.md` |
 | `.brand/layout.md` | `petals/templates/layout.md` |
 
-### 5a-pre. Product layers (multi-product organizations)
+Replace each `{{PLACEHOLDER}}` with the value the source states. Where the source states none:
+- For an optional field (metadata, atmosphere), write "not specified" or remove the line.
+- For a value the brand needs (the primary colour, the heading font), write the flag from section 4.
 
-When the source material describes a brand FAMILY (an organization plus named products), write the shared truth to the umbrella files and each product's deltas to `.brand/products/<product>/` — accent claim, mark, tagline, product terminology. Deltas only; never copy umbrella values down. Single-brand sources stay flat.
+Keep the template's sections, headings and table columns, because petals reads them. A section whose comment starts with "Optional" stays only when the brand needs it.
 
-### 5a. Derived machine views
+### 5a. Product layers
 
-After the templates are populated, derive two machine views with `bash petals/scripts/export-tokens.sh .brand`. They are never written by hand: they come from the markdown, and the markdown stays canonical.
+When the source describes a family (an organisation plus named products), write what they share to the umbrella files, and each product's differences to `.brand/products/<product>/`, from `petals/templates/products/`. Give each product a row in the umbrella's Product Accents table. Never copy an umbrella value down. A single brand stays flat. See `references/brand-architecture.md`.
 
-- `.brand/tokens.css`: every brand value as a CSS custom property under the brand's token prefix. Colors, font stacks, spacing, radius, strokes, shadows, motion. Projects import it and reference variables instead of hard-coding values.
-- `.brand/tokens.json`: the same values in W3C design-tokens shape (`{ "$value", "$type" }` groups: color, fontFamily, space, layout, radius, stroke, shadow, motion). Build tools and CSS-framework theme configs consume this directly.
+### 5b. Component contracts
 
-A brand with a dark theme also gets a `[data-theme="dark"]` block in tokens.css and a `dark` group in tokens.json. They hold the dark colours from colors.md and, when the Shadow Recipes table has a Night column, the night shadows from it. Fill that column only with values the source states for the dark theme.
+When the source includes the product's own components (a code folder, a component library), write a contract for each shared control it builds: buttons, inputs, selects, overlays. Take the home, the class, the states and the tokens from the code, and leave out what the code does not show. `references/components.md` has the rules and the forms. A source without components gets no contracts.
 
-The prefix is the `{{PREFIX}}` you fill in colors.md's CSS Custom Properties block: the prefix the source's own custom properties share, or the brand name in lowercase when the source has none (`--acme-`). Every script reads it from that block, so every property there carries it; a block that mixes prefixes is refused, never guessed.
+### 5c. Values that come from a package
 
-Leave a value that was flagged rather than extracted out of the CSS blocks (colors.md's custom properties, typography.md's fallback stacks), so no token carries it: a generated view must not launder a guess into a value. In the tables the script skips a value that is prose rather than a CSS value. Regenerate both files on every `/petals update` the same way.
+A project's theme can live in an installed package: Tailwind's defaults, a UI kit's CSS variables. When the product uses such a value, read it from the package, at the version the lockfile names, and write it like any stated value. Name the package and version in the Usage column. Values the product never uses stay out. When the package cannot be read, flag it:
 
-Replace each `{{PLACEHOLDER}}` in the template with the extracted value. For placeholders where no explicit value was found:
-- If the field is optional (metadata, visual theme attributes), write "not specified" or remove the line.
-- If the field is critical (primary hex, heading font), write the appropriate flag (see Section 4).
+```
+[FLAG: dependency-<token>] <token> comes from <package>, which is not readable here. Install it, or state the value.
+```
+
+### 5d. The icon set
+
+When the code imports an icon library, fill identity.md's Icon Set table: the package, its version, its licence, and the grid and stroke its icons are drawn on, read from the package. Marks for tools and features are drawn from that set.
+
+### 5e. The derived files
+
+When the markdown is filled in, run `petals tokens`. It writes two files that nobody edits by hand:
+
+- `.brand/tokens.css`: every value as a CSS custom property under the brand's prefix, for pages to import.
+- `.brand/tokens.json`: the same values in the W3C design-tokens form, for build tools.
+
+It names every row it skips. A brand with a dark theme gets its dark values too, under the selector colors.md gives. The template says which selector to write: the one the source's own code uses. Two dark blocks that disagree, or two prefixes in one block, are refused.
+
+Keep a flagged value out of the CSS blocks in `colors.md` and `typography.md`, so that no token carries a guess.
 
 ## 6. Asset Copy
 
@@ -221,8 +238,6 @@ brand rules.
 (e.g., two headings at the same level) have different computed values, flag
 the contradiction. Pick the most prominent instance (first occurrence in DOM
 order) as the primary value.
-
-### 7.6 (reserved for future edge cases)
 
 ## 8. Voice & Tone Extraction
 
@@ -277,4 +292,4 @@ When filling `templates/voice.md`:
 - **Use the tools the agent has** — For file-based sources, use the agent's native capabilities: Read, vision, Bash (`cp`, `mkdir`, `diff`). For URL sources (§2a), the agent navigates with its installed browser tools (Playwright MCP) and reads page text with WebFetch. These are MCP tools the agent already has — nothing is installed and no external API key is needed. Do not invoke tools the agent does not already carry.
 - **No color inference** — Never use vision to extract a hex value from an image. Colors must come from explicit text in the source or computed CSS values from `getComputedStyle`. A color name alone ("Teal", "Warm Orange") without a hex is still not a color value.
 - **No value invention** — If the source doesn't state it, don't write it. "Not specified" is the correct answer for missing data. For website sources, computed values ARE explicit — `getComputedStyle` returns calculated RGB values from the browser's layout engine, not estimates. But they represent what the site renders, not necessarily the documented brand — flag them accordingly.
-- **Templates are the schema** — The template files define the output format. Follow them. Do not add or remove sections.
+- **Templates are the schema** — The template files define the output format. Follow them. Add no sections, and remove only the ones marked Optional.

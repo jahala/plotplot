@@ -24,7 +24,7 @@
 #                               byte (where the result names the commit it measured, it is
 #                               reproduced at that commit)
 #   scripts/fit/tend.sh f6     brand layer and footer: the pinned rev commits tend's product layer
-#                               and both marks, its page passes petals/scripts/check.sh against this
+#                               and both marks, its page passes petals check against this
 #                               repository's .brand with zero errors, and its footer carries the
 #                               plotplot band and the garden row of .brand/components.md with
 #                               tend's pill current
@@ -822,13 +822,13 @@ check_f6() {
   fi
 
   local errors
-  ( cd "$ROOT" && bash petals/scripts/check.sh "$page" --brand "$ROOT/.brand" ) >"$RUN_DIR/f6-petals.log" 2>&1
+  ( cd "$ROOT" && petals/bin/petals check "$page" --brand "$ROOT/.brand" --product tend ) >"$RUN_DIR/f6-petals.log" 2>&1
   errors=$?
   if [ "$errors" -eq 0 ]; then
-    ok "$claim: index.html passes petals/scripts/check.sh against this repository's .brand with zero errors"
+    ok "$claim: index.html passes petals check against this repository's .brand with zero errors"
   else
     grep -E '^(ERROR|Result)' "$RUN_DIR/f6-petals.log" >&2
-    not_ok "$claim: index.html fails petals/scripts/check.sh against this repository's .brand: $(grep '^Result' "$RUN_DIR/f6-petals.log" | head -1) (the errors on stderr)"
+    not_ok "$claim: index.html fails petals check against this repository's .brand: $(grep '^Result' "$RUN_DIR/f6-petals.log" | head -1) (the errors on stderr)"
   fi
 
   local reference="$ROOT/.brand/components.md" footer="$RUN_DIR/f6-footer.html"
