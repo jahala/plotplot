@@ -66,10 +66,9 @@ open: pull request 317.** The gate runs weeder in strict mode, where a written a
 count. weeder 0.6.0 guards `garden.lock`, so after that pin the next pin move can never pass. Fix:
 the gate hands weeder the pull request's reviews first.
 
-**8. Session drafts pile up and are never sealed. CONFIRMED, open: decision B.**
+**8. Session drafts pile up and are never sealed. CONFIRMED, fixed by pull request 324.**
 `src/plant/githooks.rs`, `src/receipt.rs`. The planted `post-commit` hook seals a receipt if the
-stem is at `.plotplot/bin/plotplot`, and nothing ever puts it there. That agrees with the
-decision of 2026-09-10 that sealing is an explicit act, so the hook's block is dead code. The
+stem is at `.plotplot/bin/plotplot`, and nothing ever puts it there. The
 drafts are still written: 30 wait in the workspace of this audit, and the first seal would fold
 all 30 sessions into one commit's receipt.
 
@@ -127,13 +126,13 @@ Waiting on something else:
 | The lock pins the conductor, the verifier and the runner | those tools shipping files with checksums | 39 (plan agreed there), 267 |
 | Installing without Rust | the owner: npm's trusted publisher, then the tag `plotplot-v0.1.0` | 225 |
 
-Decisions, each with what happens if nobody answers:
+Decisions, all taken on the day. The owner left them to the lead:
 
-| | Question | If silent |
+| | Question | Decided |
 |---|---|---|
-| A | May the gate file change: a time limit, and weeder reading the pull request's reviews? | It stays as it is, and weeder stays at 0.2.4 |
-| B | Should every commit be sealed with a receipt, or should the drafts and the dead hook block go? | Nothing changes, and drafts keep collecting on disk |
-| C | Who writes `garden.lock` when a pin moves? The guard says a person; `docs/engineering.md` tells the agent to | A person does, as the guard says |
+| A | May the gate file change? | Yes, for the time limit; the lead lands it. The gate does not read reviews yet, since nobody can approve a pull request from their own account, so weeder stays at 0.2.4 |
+| B | Seal every commit with a receipt, or drop the drafts and the dead hook block? | Seal every commit, as `docs/plans/receipts.md` section 4 says: pull request 324 |
+| C | Who writes `garden.lock` when a pin moves? | The stem, and only from a template already reviewed on the default branch: issue 325 |
 
 The lead of this repository settled one more on the day: issue 7 is closed, with its weekly clock,
 its code-scanning upload and its push ruleset dropped, and issues 8 and 10 carry what is alive.
@@ -142,12 +141,11 @@ its code-scanning upload and its push ruleset dropped, and issues 8 and 10 carry
 
 - "`init --lock` is ignored when a lock exists." True, and on purpose: the test
   `an_existing_lock_is_verified_and_never_replaced_by_the_template` holds it.
-- "Receipts are broken because nothing seals them." Sealing was decided to be explicit. What is
-  wrong is the leftover hook block and the growing drafts, finding 8.
 - "The lock needs a role for each tool" (issue 39). A tool's `garden.json` already says whether
   it is a gate.
 - "Git calls inside a hook pick up the hook's own git settings." No stem code runs inside a git
-  hook today, so there is nothing to pick them up. It returns if decision B goes to sealing.
+  hook today, so there is nothing to pick them up. Sealing every commit (324) changes that: the hook
+  runs the stem inside git's own hook, and a test there finds the receipt on the right commit.
 - "The circles between modules are all bad." Those left are between the command line's argument
   types and the commands that take them, plus `error` with `harness`. Breaking them would add
   code and change nothing for anybody.
