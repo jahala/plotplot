@@ -6,8 +6,13 @@
 //! Nothing else is denied here — a bed's own rules are the bed's, and the dispatcher fans out
 //! to them separately.
 //!
-//! Quoting is not interpreted. `git commit -m "no --no-verify here"` is refused, because the
-//! token is there and a boundary that can be talked around is not a boundary.
+//! A flag in quotes is still a flag. `git commit -m "no --no-verify here"` is refused, because
+//! the word is there and `bash -c "git commit --no-verify"` must not be a way around. A
+//! command ends where the shell ends it, so the `-n` of the next line's `head -n 5` is not the
+//! commit's.
+//!
+//! A path is judged from the top of the checkout the session stands in, never from the
+//! directory it happens to have moved to.
 //!
 //! And a hard limit fails closed. A write whose target this module cannot work out — a
 //! payload with no `tool_input`, an input naming no path, an absolute path with no `cwd` to
@@ -20,12 +25,11 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use crate::friction::{
-    RepoPath, bare_tool_name, input_paths, patch_paths, redirection_targets, repo_path,
-    shell_command, shell_segments, shell_tokens, unquote,
-};
+use crate::checkout::{Checkout, RepoPath};
 use crate::harness::{Answer, Harness, Payload};
 use crate::layout::{GARDEN_LOCK, GITHOOKS_DIR};
+use crate::shell::{Script, unquote};
+use crate::tool::{bare_tool_name, input_paths, patch_paths, shell_command};
 
 /// The git subcommands whose verification the gate depends on.
 const GUARDED_VERBS: [&str; 3] = ["commit", "push", "merge"];
@@ -80,20 +84,12 @@ impl std::fmt::Display for Rule {
     }
 }
 
-/// What the stem says about this tool call.
+/// What the stem says about this tool call, and the rule that decided when it is refused.
 ///
 /// [`Answer::Allow`] for every event but the vendor's before-tool event, because a decision
 /// on any other event cannot stop anything and a hook that denies too late is noise.
-pub fn decide(payload: &Payload) -> Answer {
-    decide_with_rule(payload).0
-}
-
-/// The same decision, with the rule that made it when the answer is a refusal.
-///
-/// [`decide`] is the shape the module contract fixes and the shape a caller who only needs an
-/// answer wants; the dispatcher needs the name too, so both come from here and the two can
-/// never disagree.
-pub fn decide_with_rule(payload: &Payload) -> (Answer, Option<Rule>) {
+/// `checkout` is where the session stands.
+pub fn decide(payload: &Payload, checkout: &Checkout) -> (Answer, Option<Rule>) {
     if payload.event != payload.harness.before_tool_event() {
         return (Answer::Allow, None);
     }
@@ -102,7 +98,8 @@ pub fn decide_with_rule(payload: &Payload) -> (Answer, Option<Rule>) {
     };
 
     if let Some(command) = shell_command(payload) {
-        if let Some(verb) = skipped_verification(&command) {
+        let script = Script::read(&command);
+        if let Some(verb) = skipped_verification(&script) {
             return (
                 Answer::Deny {
                     reason: skip_reason(&verb),
@@ -111,16 +108,19 @@ pub fn decide_with_rule(payload: &Payload) -> (Answer, Option<Rule>) {
             );
         }
         // A command with no redirection writes no file, so there is no target to miss.
-        let tokens = shell_tokens(&command);
-        let mut targets = redirection_targets(&tokens);
+        let mut targets = script.written();
         // Except `apply_patch`, which writes through a patch rather than through a
         // redirection wherever it is called from.
-        if tokens.first().map(String::as_str) == Some(APPLY_PATCH) {
+        if script
+            .commands()
+            .iter()
+            .any(|words| words.first() == Some(&APPLY_PATCH))
+        {
             if let Some(input) = payload.tool_input.as_ref() {
                 targets.extend(patch_targets(input));
             }
         }
-        return answer(judge(payload, targets));
+        return answer(judge(payload, checkout, targets));
     }
 
     if is_writing_tool(payload.harness, tool) {
@@ -136,7 +136,7 @@ pub fn decide_with_rule(payload: &Payload) -> (Answer, Option<Rule>) {
         if paths.is_empty() {
             return answer(Target::Unjudged(NO_PATH_REASON.to_owned()));
         }
-        return answer(judge(payload, paths));
+        return answer(judge(payload, checkout, paths));
     }
     (Answer::Allow, None)
 }
@@ -204,67 +204,128 @@ fn answer(target: Target) -> (Answer, Option<Rule>) {
     }
 }
 
-/// The git subcommand whose verification this command skips, when it skips one.
-///
-/// The flag has to belong to the guarded subcommand's own invocation: `git log -n 3` is a
-/// different command from `git commit`, so the scan stops where the command does.
-fn skipped_verification(command: &str) -> Option<String> {
-    let tokens = shell_tokens(command);
-    for segment in shell_segments(&tokens) {
-        for (index, token) in segment.iter().enumerate() {
-            if token != "git" {
-                continue;
-            }
-            let Some(verb) = segment.get(index + 1) else {
-                continue;
-            };
-            if !GUARDED_VERBS.contains(&verb.as_str()) {
-                continue;
-            }
-            let rest = segment[index + 2..]
-                .iter()
-                .take_while(|token| token.as_str() != "git");
-            for argument in rest {
-                if skips_verification(argument) {
-                    return Some(verb.clone());
-                }
-            }
+/// The options before a git subcommand that take the next word as their value.
+const GIT_VALUE_OPTIONS: [&str; 6] = [
+    "-C",
+    "-c",
+    "--git-dir",
+    "--work-tree",
+    "--namespace",
+    "--config-env",
+];
+
+/// The short options of the guarded subcommands whose value may be written against them, so
+/// the letters after one are the value: `-mnote` is a message and no `-n`.
+const SHORT_VALUE_OPTIONS: [char; 7] = ['m', 'F', 'C', 'c', 't', 'S', 'u'];
+
+/// The git subcommand whose verification this script skips, when it skips one.
+fn skipped_verification(script: &Script) -> Option<String> {
+    script.commands().iter().find_map(|words| {
+        words
+            .iter()
+            .enumerate()
+            .filter(|(_, word)| is_git(word))
+            .find_map(|(at, _)| skipping_verb(&words[at + 1..]))
+            .map(str::to_owned)
+    })
+}
+
+/// Whether a word calls git, by its name or by a path to it. The call can open a subshell, a
+/// substitution or a quoted script, whose first characters are then part of the word.
+fn is_git(word: &str) -> bool {
+    let word = word.trim_start_matches(['(', '$', '`', '{', '"', '\'']);
+    word.rsplit('/').next() == Some("git")
+}
+
+/// The guarded subcommand of one git call, when the call skips its verification: with a flag,
+/// or by pointing `core.hooksPath` away from the hooks for that one call.
+fn skipping_verb<'a>(arguments: &[&'a str]) -> Option<&'a str> {
+    let mut hooks_moved = false;
+    let mut at = 0;
+    while let Some(option) = arguments.get(at).filter(|word| word.starts_with('-')) {
+        at += 1;
+        if GIT_VALUE_OPTIONS.contains(option) {
+            let value = quoted_value(&arguments[at..]);
+            hooks_moved |= value
+                .first()
+                .is_some_and(|word| unquote(word).to_lowercase().starts_with("core.hookspath"));
+            at += value.len();
+        }
+    }
+    let verb = arguments
+        .get(at)
+        .map(|word| unclosed(word))
+        .filter(|verb| GUARDED_VERBS.contains(verb))?;
+    if hooks_moved {
+        return Some(verb);
+    }
+
+    // A git call substituted into this one's arguments is judged on its own; its flags are
+    // not this call's.
+    let mut substituted = false;
+    for word in &arguments[at + 1..] {
+        let opens = is_git(word) && word.contains(['(', '`']);
+        substituted |= opens;
+        if !substituted && skips_verification(word) {
+            return Some(verb);
+        }
+        if word.contains(')') || (word.contains('`') && !opens) {
+            substituted = false;
         }
     }
     None
 }
 
-/// Whether one argument is `--no-verify` or a short-flag cluster carrying `-n`.
+/// The words of one value: the first, and when it opens a quote it does not close, every word
+/// to the one that closes it.
+fn quoted_value<'a, 'b>(words: &'b [&'a str]) -> &'b [&'a str] {
+    let opened = words
+        .first()
+        .and_then(|word| word.chars().next())
+        .filter(|c| matches!(c, '"' | '\''));
+    let length = match opened {
+        None => 1,
+        Some(quote) => words
+            .iter()
+            .enumerate()
+            .position(|(at, word)| word.ends_with(quote) && (at > 0 || word.len() > 1))
+            .map_or(words.len(), |at| at + 1),
+    };
+    &words[..length.min(words.len())]
+}
+
+/// A word without the quotes around it or the brackets that close after it.
+fn unclosed(word: &str) -> &str {
+    unquote(word.trim_end_matches([')', '`', '}', '"', '\'']))
+}
+
+/// Whether one argument is `--no-verify`, in full or shortened the way git takes it, or a
+/// short-flag cluster carrying `-n`.
 fn skips_verification(argument: &str) -> bool {
-    let token = unquote(argument);
-    if token == "--no-verify" {
+    let word = unclosed(argument);
+    if word.starts_with("--no-ver") && "--no-verify".starts_with(word) {
         return true;
     }
-    match token.strip_prefix('-') {
-        Some(short) if !short.is_empty() && short.chars().all(|c| c.is_ascii_alphabetic()) => {
-            short.contains('n')
-        }
+    match word.strip_prefix('-') {
+        Some(short) if short.chars().all(|c| c.is_ascii_alphabetic()) => short
+            .chars()
+            .take_while(|c| !SHORT_VALUE_OPTIONS.contains(c))
+            .any(|c| c == 'n'),
         _ => false,
     }
 }
 
 /// Judge these targets: the first one the stem owns, or the first one that cannot be judged.
 ///
-/// A relative target is judged against the payload's working directory, and against the
-/// repository the dispatcher was started in when the payload names none. An absolute target
-/// with no working directory has no base at all: there is nothing to say whether it is inside
-/// this repository or another one, so it is unjudged rather than guessed at.
-fn judge(payload: &Payload, targets: Vec<String>) -> Target {
+/// An absolute target with no working directory has no base at all: there is nothing to say
+/// whether it is inside this repository or another one, so it is unjudged rather than guessed
+/// at. A relative one is spelled from the planted repository then.
+fn judge(payload: &Payload, checkout: &Checkout, targets: Vec<String>) -> Target {
     for target in targets {
-        let judged = match (payload.cwd.as_deref(), Path::new(&target).is_absolute()) {
-            // No base, and a path that needs one: there is nothing here to say whether this
-            // is this repository's `garden.lock` or another repository's.
-            (None, true) => return Target::Unjudged(no_working_directory_reason(&target)),
-            // No base, and a path that needs none: a relative target is already spelled from
-            // the directory the dispatcher was started in, which is the planted repository.
-            (None, false) => repo_path(Path::new(""), &target),
-            (Some(base), _) => repo_path(base, &target),
-        };
+        if payload.cwd.is_none() && Path::new(&target).is_absolute() {
+            return Target::Unjudged(no_working_directory_reason(&target));
+        }
+        let judged = checkout.place(&target);
         let RepoPath::Inside(relative) = judged else {
             continue;
         };
@@ -302,20 +363,26 @@ fn no_working_directory_reason(path: &str) -> String {
 /// One sentence: which path is the stem's, and the command that writes it.
 fn guarded_reason(relative: &str) -> String {
     let (owner, fix) = if relative == GARDEN_LOCK {
-        ("the pinned judges", "`plotplot lock update`")
+        (
+            "the pinned judges",
+            "propose the new pin in a pull request for the owner",
+        )
     } else if relative.starts_with(".plotplot/bin") {
-        ("the fetched judges", "`plotplot lock verify`")
+        ("the fetched judges", "run `plotplot lock verify` instead")
     } else if relative.starts_with(".plotplot/beds") {
         (
             "the manifests read from verified artifacts",
-            "`plotplot init`",
+            "run `plotplot init` instead",
         )
     } else {
-        ("the git hooks the garden installs", "`plotplot init`")
+        (
+            "the git hooks the garden installs",
+            "run `plotplot init` instead",
+        )
     };
     format!(
-        "plotplot: {relative} holds {owner} and is written by the stem, never by hand; \
-         run {fix} instead."
+        "plotplot: {relative} holds {owner} and is written by the stem, never by an agent; \
+         {fix}."
     )
 }
 
@@ -325,6 +392,16 @@ mod tests {
     use crate::harness::parse_payload;
     use serde_json::json;
     use std::path::{Path, PathBuf};
+
+    /// The decision for a session standing at the top of the checkout its payload names.
+    fn decide_with_rule(payload: &Payload) -> (Answer, Option<Rule>) {
+        let top = payload.cwd.as_deref().unwrap_or(Path::new("/work/repo"));
+        super::decide(payload, &Checkout::at(top))
+    }
+
+    fn decide(payload: &Payload) -> Answer {
+        decide_with_rule(payload).0
+    }
 
     fn payloads() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/payloads")
@@ -430,6 +507,54 @@ mod tests {
     }
 
     #[test]
+    fn a_guarded_command_is_found_however_it_is_written() {
+        for refused in [
+            "git -C sub commit --no-verify",
+            "git -C \"my dir\" commit --no-verify",
+            "git -c user.name=a commit -n",
+            "git --no-pager commit --no-verify",
+            "/usr/bin/git commit --no-verify",
+            "(git commit --no-verify)",
+            "bash -c \"git commit --no-verify\"",
+            "bash <<EOF\ngit commit --no-verify\nEOF",
+            "git commit --no-veri -m x",
+            "git commit -m \"one; two\" --no-verify",
+            "git commit -m \"one\ntwo\" --no-verify",
+            "git commit -m \"why git hooks run\" --no-verify",
+            "git commit -m \"$(cat <<'EOF'\ndon't\nEOF\n)\" --no-verify",
+            "git commit -m \"$(git log -1)\" --no-verify",
+            "git commit \\\n  --no-verify",
+            "git -c core.hooksPath=/dev/null commit -m x",
+            "git -c CORE.HOOKSPATH= push",
+        ] {
+            assert_eq!(
+                decide_with_rule(&shell(Harness::Claude, refused)).1,
+                Some(Rule::SkippedVerification),
+                "{refused}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_flag_of_another_command_is_not_the_commits() {
+        for allowed in [
+            "git commit -m done\nhead -n 5 README.md",
+            "git commit -F - <<EOF\nread it with head -n 5\nEOF",
+            "git commit -m \"$(git log -n 1 --format=%s)\"",
+            "git commit -mnote",
+            "git commit -m x # not --no-verify",
+            "git -C sub log -n 3",
+            "git -c core.hooksPath=/dev/null status",
+        ] {
+            assert_eq!(
+                decide(&shell(Harness::Claude, allowed)),
+                Answer::Allow,
+                "{allowed}"
+            );
+        }
+    }
+
+    #[test]
     fn a_write_to_a_path_the_stem_owns_is_refused() {
         let cases = [
             (
@@ -485,8 +610,8 @@ mod tests {
             );
             assert!(reason.contains(&expected), "{harness} {tool}: {reason}");
             assert!(
-                reason.contains("run `plotplot "),
-                "{harness} {tool}: {reason}"
+                reason.contains("run `plotplot ") || reason.contains("pull request"),
+                "{harness} {tool} names no way forward: {reason}"
             );
         }
     }
@@ -847,7 +972,7 @@ mod tests {
             ));
             let reason = reason(&answer);
             assert!(reason.contains("garden.lock"), "{input}: {reason}");
-            assert!(reason.contains("plotplot lock update"), "{input}: {reason}");
+            assert!(reason.contains("pull request"), "{input}: {reason}");
         }
     }
 
