@@ -27,7 +27,7 @@ assert() {
   if [ "$status" -eq 0 ]; then echo "ok - $*"; else echo "not ok - $*"; fail=1; fi
 }
 validates() {
-  npx --no-install ajv validate -s "$schema" -d "$1" --spec=draft2020 -c ajv-formats >/dev/null 2>&1
+  node_modules/.bin/ajv validate -s "$schema" -d "$1" --spec=draft2020 -c ajv-formats >/dev/null 2>&1
 }
 
 [ -f contracts/request.md ]; assert $? "the page exists at contracts/request.md"
@@ -36,7 +36,7 @@ validates() {
 [ -f "$generator" ]; assert $? "the vector's generator exists at $generator"
 if [ "$fail" -ne 0 ]; then echo "request.test.sh: cannot continue without the page, the schema, the vector and its generator"; exit 1; fi
 
-if ! npx --no-install ajv compile -s "$schema" --spec=draft2020 -c ajv-formats >/dev/null 2>&1; then
+if ! node_modules/.bin/ajv compile -s "$schema" --spec=draft2020 -c ajv-formats >/dev/null 2>&1; then
   assert 1 "$schema compiles as JSON Schema draft 2020-12"
   echo "request.test.sh: cannot continue with an invalid schema"
   exit 1

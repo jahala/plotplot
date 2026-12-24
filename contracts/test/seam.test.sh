@@ -73,7 +73,7 @@ if ! "${tend[@]}" --help 2>&1 | grep -q 'emit-plan'; then
   echo "seam.test.sh: tend with emit-plan does not run as '${tend[*]}'; set PLOTPLOT_TEND_BIN or put tend on PATH" >&2
   exit 3
 fi
-if ! npx --no-install ajv help >/dev/null 2>&1; then
+if ! node_modules/.bin/ajv help >/dev/null 2>&1; then
   echo "seam.test.sh: ajv-cli is not installed; run npm install" >&2
   exit 3
 fi
@@ -132,9 +132,9 @@ assert $? "tend emit-plan writes a plan from the fixture map" "exit $emit_status
 
 schema="$scratch/plan.schema.json"
 if "${pleach[@]}" schema >"$schema" 2>"$scratch/schema.err" \
-  && npx --no-install ajv compile -s "$schema" --spec=draft2020 -c ajv-formats >/dev/null 2>&1; then
+  && node_modules/.bin/ajv compile -s "$schema" --spec=draft2020 -c ajv-formats >/dev/null 2>&1; then
   assert 0 "pleach schema prints a plan schema that compiles as JSON Schema draft 2020-12"
-  if npx --no-install ajv validate -s "$schema" -d "$plan" --spec=draft2020 -c ajv-formats --errors=json >"$scratch/ajv.log" 2>&1; then
+  if node_modules/.bin/ajv validate -s "$schema" -d "$plan" --spec=draft2020 -c ajv-formats --errors=json >"$scratch/ajv.log" 2>&1; then
     assert 0 "the plan validates against the plan schema pleach prints"
   else
     assert 1 "the plan validates against the plan schema pleach prints" "$(node "$helper" schema-errors "$scratch/ajv.log")"

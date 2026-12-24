@@ -19,14 +19,14 @@ assert() {
 [ -d "$fixdir" ]; assert $? "the fixture directory exists at $fixdir"
 [ "$fail" -eq 0 ] || { echo "proof.test.sh: cannot continue without the schema and the fixtures"; exit 1; }
 
-npx --no-install ajv compile -s "$schema" --spec=draft2020 -c ajv-formats >/dev/null 2>&1
+node_modules/.bin/ajv compile -s "$schema" --spec=draft2020 -c ajv-formats >/dev/null 2>&1
 assert $? "$schema compiles as a JSON Schema draft 2020-12 document"
 [ "$fail" -eq 0 ] || { echo "proof.test.sh: cannot continue with an invalid schema"; exit 1; }
 
 positives=0; negatives=0
 for f in "$fixdir"/*.json; do
   base="$(basename "$f")"
-  if npx --no-install ajv validate -s "$schema" -d "$f" --spec=draft2020 -c ajv-formats >/dev/null 2>&1; then valid=0; else valid=1; fi
+  if node_modules/.bin/ajv validate -s "$schema" -d "$f" --spec=draft2020 -c ajv-formats >/dev/null 2>&1; then valid=0; else valid=1; fi
   case "$base" in
     invalid-*) negatives=$((negatives + 1)); [ "$valid" -eq 1 ]; assert $? "$base is rejected" ;;
     *) positives=$((positives + 1)); [ "$valid" -eq 0 ]; assert $? "$base validates" ;;

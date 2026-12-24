@@ -35,7 +35,7 @@ if [ "$fail" -ne 0 ]; then
   exit 1
 fi
 
-if ! npx --no-install ajv compile -s "$schema" --spec=draft2020 -c ajv-formats >/dev/null 2>&1; then
+if ! node_modules/.bin/ajv compile -s "$schema" --spec=draft2020 -c ajv-formats >/dev/null 2>&1; then
   assert 1 "$schema itself compiles as a JSON Schema draft 2020-12 document"
   echo "lock.test.sh: cannot continue with an invalid schema"
   exit 1
@@ -60,7 +60,7 @@ else
 fi
 
 if [ -f "$parsed_json" ]; then
-  if npx --no-install ajv validate -s "$schema" -d "$parsed_json" --spec=draft2020 -c ajv-formats >"$work/validate-out.txt" 2>&1; then
+  if node_modules/.bin/ajv validate -s "$schema" -d "$parsed_json" --spec=draft2020 -c ajv-formats >"$work/validate-out.txt" 2>&1; then
     assert 0 "the parsed garden.lock fixture validates against $schema"
   else
     assert 1 "the parsed garden.lock fixture validates against $schema"
@@ -135,7 +135,7 @@ bad_lock="$work/bad-git.lock.json"
 cat >"$bad_lock" <<'JSON'
 {"season":"2026.09","judges":{"pollen":{"version":"0.1.0","git":{"url":"https://github.com/jahala/pollen.git","rev":"main"}}}}
 JSON
-if npx --no-install ajv validate -s "$schema" -d "$bad_lock" --spec=draft2020 -c ajv-formats >/dev/null 2>&1; then
+if node_modules/.bin/ajv validate -s "$schema" -d "$bad_lock" --spec=draft2020 -c ajv-formats >/dev/null 2>&1; then
   assert 1 "the lock schema refuses a git judge whose rev is not a 40-hex commit sha (it accepted 'main')"
 else
   assert 0 "the lock schema refuses a git judge whose rev is not a 40-hex commit sha"
@@ -144,7 +144,7 @@ good_lock="$work/good-git.lock.json"
 cat >"$good_lock" <<'JSON'
 {"season":"2026.09","judges":{"pollen":{"version":"0.1.0","git":{"url":"https://github.com/jahala/pollen.git","rev":"ffb905bf6b3a01335b85f8202be3c250bd0de9e6"}}}}
 JSON
-if npx --no-install ajv validate -s "$schema" -d "$good_lock" --spec=draft2020 -c ajv-formats >/dev/null 2>&1; then
+if node_modules/.bin/ajv validate -s "$schema" -d "$good_lock" --spec=draft2020 -c ajv-formats >/dev/null 2>&1; then
   assert 0 "the lock schema accepts a git judge pinned to a full commit sha"
 else
   assert 1 "the lock schema accepts a git judge pinned to a full commit sha"

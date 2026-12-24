@@ -33,7 +33,7 @@ if [ "$fail" -ne 0 ]; then
   exit 1
 fi
 
-if ! npx --no-install ajv compile -s "$schema" --spec=draft2020 -c ajv-formats >/dev/null 2>&1; then
+if ! node_modules/.bin/ajv compile -s "$schema" --spec=draft2020 -c ajv-formats >/dev/null 2>&1; then
   assert 1 "$schema itself compiles as a JSON Schema draft 2020-12 document"
   echo "raw-item.test.sh: cannot continue with an invalid schema"
   exit 1
@@ -47,7 +47,7 @@ while IFS= read -r line || [ -n "$line" ]; do
   lines=$((lines + 1))
   item="$scratch/valid-$lines.json"
   printf '%s\n' "$line" > "$item"
-  npx --no-install ajv validate -s "$schema" -d "$item" --spec=draft2020 -c ajv-formats >/dev/null 2>&1
+  node_modules/.bin/ajv validate -s "$schema" -d "$item" --spec=draft2020 -c ajv-formats >/dev/null 2>&1
   assert $? "valid.jsonl line $lines validates against the raw item schema"
 done < "$fixdir/valid.jsonl"
 [ "$lines" -ge 3 ]; assert $? "valid.jsonl holds at least a public, a private and a reply item (found $lines)"
@@ -58,7 +58,7 @@ declare_negative() {
     assert 1 "$reason: fixture $file exists"
     return
   fi
-  if npx --no-install ajv validate -s "$schema" -d "$file" --spec=draft2020 -c ajv-formats >/dev/null 2>&1; then
+  if node_modules/.bin/ajv validate -s "$schema" -d "$file" --spec=draft2020 -c ajv-formats >/dev/null 2>&1; then
     assert 1 "$reason: $file is rejected by the raw item schema"
   else
     assert 0 "$reason: $file is rejected by the raw item schema"

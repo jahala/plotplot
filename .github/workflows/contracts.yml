@@ -1,0 +1,47 @@
+name: contracts
+
+# The contract tests that need nothing but this repository. A schema, a fixture or a vector
+# that breaks the others shows on the pull request, not on a later one. The tests that read
+# other beds run on a machine that has them; contracts/test/NEEDS_A_BED names them.
+#
+# Runs on `pull_request`, where a pull request's own scripts may run: a hosted runner, a
+# read-only token and no secrets. The required gate, plotplot-check.yml, never runs them.
+on:
+  push:
+    branches: [master]
+    paths: &paths
+      - contracts/**
+      - scripts/**
+      - .brand/**
+      - petals/**
+      - docs/tend/contracts.tend.html
+      - garden.json
+      - garden.lock
+      - package.json
+      - package-lock.json
+      - .github/workflows/contracts.yml
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: contracts-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  contracts:
+    name: contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: the validators, from the lockfile
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: the contract tests that stand alone
+        run: bash scripts/contracts-test.sh --alone

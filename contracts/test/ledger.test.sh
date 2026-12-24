@@ -13,7 +13,7 @@ fail=0
 assert() { if [ "$1" -eq 0 ]; then echo "ok - $2"; else echo "not ok - $2"; fail=1; fi; }
 
 [ -f contracts/ledger.md ]; assert $? "the page exists"
-npx --no-install ajv compile -s "$schema" --spec=draft2020 -c ajv-formats >/dev/null 2>&1
+node_modules/.bin/ajv compile -s "$schema" --spec=draft2020 -c ajv-formats >/dev/null 2>&1
 assert $? "$schema compiles as JSON Schema draft 2020-12"
 jq -e '.steps | length > 0' "$vector" >/dev/null 2>&1; assert $? "the vector parses and has steps"
 for ev in reserve settle release; do
