@@ -1,5 +1,5 @@
 {
- "note": "How every client takes and breaks the lock, so clients in different runtimes never decide at once. Each case makes the budget's ledger folder, creates the lock and its breaker as directories of the given age in seconds (null: absent), lets the client decide one reserve that fits the cap with the given wait for the lock, and checks whether the line was written and which directories remain. A client that passes every case closes the race between clients; a client that removes a stale lock without holding the breaker can remove the fresh lock another writer has just taken.",
+ "note": "How every client takes and breaks the lock, so clients in different runtimes never decide at once. Each case makes the budget's ledger folder, creates the lock and its breaker, by the names given, as directories of the given age in seconds (null: absent), lets the client decide one reserve that fits the cap with the given wait for the lock, and checks whether the line was written and which directories remain. A client that passes every case closes the race between clients; a client that removes a stale lock without holding the breaker can remove the fresh lock another writer has just taken.",
  "stale_after_s": 60,
  "budget": "judge",
  "cap_usd": 1.0,
@@ -10,6 +10,8 @@
   "key": "b495886a1fd8204f886d0809ec59a1a9809179297b6543728909e2c0dbde29db",
   "usd": 0.1
  },
+ "lock": "ledger.lock",
+ "breaker": "ledger.lock.break",
  "cases": [
   {
    "because": "no lock: the writer takes it, writes, and releases it",
@@ -66,5 +68,11 @@
     "breaker": false
    }
   }
- ]
+ ],
+ "moment": {
+  "note": "An event's moment is read while the writer holds the lock, so a writer that waited still counts what was written meanwhile in its day and its week. The case holds the lock for held_ms, lets the client decide one reserve meanwhile, then removes the lock.",
+  "held_ms": 300,
+  "wait_ms": 2000,
+  "expect": "the line is written, and its at is no earlier than the moment the lock was removed"
+ }
 }

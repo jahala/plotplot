@@ -4,14 +4,15 @@ name: release
 # attaches each build and SHA256SUMS to the GitHub release, and publishes the npm package
 # carrying those digests, so `npm install -g plotplot` needs no Rust. A plain v<version> tag
 # is the brand's and the contracts', and starts nothing here. A pull request that touches
-# this file or npm/ runs the same five builds and the package's tests and publishes nothing,
-# so a platform that no longer builds shows before a tag does.
+# this file, npm/ or Cargo.lock runs the same five builds and the package's tests and
+# publishes nothing, so a platform that no longer builds shows before a tag does.
 on:
   push:
     tags: ["plotplot-v*"]
   pull_request:
     paths:
       - .github/workflows/release.yml
+      - Cargo.lock
       - npm/**
   workflow_dispatch:
 
