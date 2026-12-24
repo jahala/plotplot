@@ -1,0 +1,22 @@
+{
+  "id": "f7a47fee262fd06f2148cb791e618d5033a9c405d9c04dc17e9c60e9740f93e1",
+  "source": "github-issues",
+  "channel": "github.com/example-org/example-tool",
+  "url": "https://github.com/example-org/example-tool/issues/42",
+  "title": "Nightly export fails after the upgrade",
+  "text": "The nightly export has failed since the upgrade. The log says the token expired, but the token is valid until March.",
+  "said_at": "2026-10-11T07:20:00Z",
+  "fetched_at": "2026-10-26T14:00:00Z",
+  "author": "308578460525578b9dc23020a2de07d333a2b2af307d4ef1ba4376221337f685",
+  "author_role": "NONE",
+  "author_kind": {
+    "kind": "person",
+    "from": "source"
+  },
+  "via_app": "",
+  "status": {
+    "state": "open"
+  },
+  "private": false,
+  "raw_ref": "responses/3f/3f1c0e5b.json.gz"
+}

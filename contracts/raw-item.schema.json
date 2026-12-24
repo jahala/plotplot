@@ -117,6 +117,11 @@
         }
       }
     },
+    "via_app": {
+      "type": "string",
+      "minLength": 1,
+      "description": "the app that posted the item through the author's account, by the name the source gives it, verbatim, such as the slug in GitHub's performed_via_github_app; set when the source marks one, absent otherwise, never inferred. It leaves author_kind as the source states it"
+    },
     "parent": {
       "type": "string",
       "pattern": "^[0-9a-f]{64}$",
