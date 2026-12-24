@@ -35,15 +35,16 @@ end and latent conditions from decisions at the blunt end; accidents happen when
 holes move. Masuch applies the surface of it: prevent, enable, catch, stacked. The harness
 reading needs five things the surface misses.
 
-**Independence is the whole game.** Defense in depth fails when slices share a cause. In an
-agent system the common cause is shared context and shared model. The builder, a reviewing
-agent, and the tests the builder wrote all inherit the same misreading of the same stale
-`AGENTS.md`. Three model reviews of one diff are one slice with three coats of paint. A
-slice is independent only if it differs in **mechanism** (code, not a model), **information
-source** (repo state, not the agent's claim), and **party** (a verifier that is not the
-builder, a human that is neither). tend's separation of powers and pleach's requirement
-that the auditor run on a different provider are independence engineering. Everything in a
-tended repo that judges must be placed by asking which of the three it differs in.
+**Independence is the whole game.** Defense in depth fails when slices share a cause. In
+an agent system the common cause is shared context and shared model. The builder, a
+reviewing agent, and the tests the builder wrote all inherit the same misreading of the
+same stale `AGENTS.md`. Three model reviews of one diff are one slice with three coats
+of paint. A slice is independent only if it differs in **mechanism** (code, not a
+model), **information source** (repo state, not the agent's claim), and **party** (a
+verifier that is not the builder, a human that is neither). tend's separation of powers
+is independence engineering: the verifier runs the evidence itself and never reads the
+builder's account of it. Everything in a tended repo that judges must be placed by
+asking which of the three it differs in.
 
 **Latent conditions are the real enemy.** Active failures are the agent deleting a test.
 Latent conditions are the stale doc that made it think the test was wrong, the flaky suite
