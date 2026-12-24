@@ -235,7 +235,7 @@
     "metric": {
       "type": "string",
       "minLength": 1,
-      "description": "the command that measures this bed's one falsifiable metric (F5)"
+      "description": "the command that measures the bed's metric (F5), for a bed that is an experiment a measure can end; a working tool leaves it out"
     },
     "context": {
       "type": "object",
@@ -373,7 +373,6 @@
           "install",
           "faces",
           "check",
-          "metric",
           "context",
           "coverage"
         ]
