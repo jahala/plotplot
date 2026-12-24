@@ -709,16 +709,13 @@ fn a_fresh_repository_holds_none_of_the_keys() {
     let repo = repository();
     let current = gitconfig::read(repo.path()).expect("a repository git can read");
     assert!(current.is_empty(), "{current:?}");
-    assert_eq!(
-        gitconfig::missing(&gitconfig::desired(repo.path()), &current).len(),
-        1
-    );
+    assert_eq!(gitconfig::missing(&gitconfig::desired(), &current).len(), 1);
 }
 
 #[test]
 fn applying_the_desired_configuration_writes_all_three_and_repeats_without_duplicating() {
     let repo = repository();
-    let desired = gitconfig::desired(repo.path());
+    let desired = gitconfig::desired();
 
     gitconfig::apply(repo.path(), &desired).expect("git accepts the configuration");
     let current = gitconfig::read(repo.path()).expect("a repository git can read");
@@ -752,7 +749,7 @@ fn applying_the_desired_entries_leaves_the_remotes_own_refspec_alone_and_adds_no
     let heads = values(repo.path(), "remote.origin.fetch");
     assert_eq!(heads.len(), 1, "git wrote no default refspec");
 
-    gitconfig::apply(repo.path(), &gitconfig::desired(repo.path())).expect("git accepts it");
+    gitconfig::apply(repo.path(), &gitconfig::desired()).expect("git accepts it");
 
     // No refspec for the receipts ref, in either direction: a fetch refspec for a ref the
     // remote lacks fails every fetch, and a push refspec makes git push send that ref alone.

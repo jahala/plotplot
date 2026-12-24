@@ -20,17 +20,17 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 
 use crate::bed::{Bed, GitHook};
 use crate::bundle::{self, BundleInput, FileTree};
 use crate::cli::DoctorArgs;
-use crate::error::{Error, Result};
+use crate::error::{Error, Result, one_line};
+use crate::files;
+use crate::git;
 use crate::harness::Harness;
 use crate::lock::{self, Lock};
-use crate::manifest::one_line;
 use crate::plant::{garden_block, gitconfig, githooks};
-use crate::{init, layout, manifest, platform};
+use crate::{init, layout, manifest, platform, table};
 
 pub mod live;
 
@@ -158,7 +158,7 @@ pub fn run_face(
 ) -> i32 {
     let gh = face
         .platform
-        .then(|| init::find_on_path(platform::GH, search_path))
+        .then(|| files::find_on_path(platform::GH, search_path))
         .flatten()
         .map(|program| platform::GhCli { program });
     let platform = face.platform.then(|| {
@@ -204,24 +204,24 @@ pub fn run_modes(
             Ok((gh, repository)) => platform::read(*gh, repository),
             Err(why) => platform::unavailable(why.to_string()),
         };
-        if let Err(error) = write!(stdout, "\n{}", live::render(&findings)) {
+        if let Err(error) = write!(stdout, "\n{}", table::render(&findings)) {
             let _ = writeln!(stderr, "stdout: {error}");
             return 1;
         }
         proved &= findings
             .iter()
-            .all(|finding| finding.verdict == live::Verdict::Ok);
+            .all(|finding| finding.verdict == table::Verdict::Ok);
     }
 
     if let Some(mode) = &modes.live
         && unplanted(root).is_none()
     {
         let findings = live::probe_all(root, mode.harnesses, mode.timeout, mode.driver, stderr);
-        if let Err(error) = write!(stdout, "\n{}", live::render(&findings)) {
+        if let Err(error) = write!(stdout, "\n{}", table::render(&findings)) {
             let _ = writeln!(stderr, "stdout: {error}");
             return 1;
         }
-        proved &= !live::failed(&findings);
+        proved &= !table::failed(&findings);
     }
 
     if proved { 0 } else { 3 }
@@ -333,18 +333,20 @@ fn bundles(root: &Path, generated: &[(Harness, FileTree)]) -> Result<Finding> {
 /// Every bundle's `bin/plotplot` is a copy of the binary now running, so a hook entry calls
 /// the stem that generated it rather than one left behind by an older season.
 fn stem_binary(root: &Path, stem: &Path) -> Result<Finding> {
-    let running = file_digest(stem)?.ok_or_else(|| Error::Io {
-        path: stem.to_path_buf(),
-        source: std::io::Error::new(
-            std::io::ErrorKind::NotFound,
-            "the running stem binary is no longer at the path it was started from",
-        ),
-    })?;
+    let running = files::bytes_if_present(stem)?
+        .map(files::sha256)
+        .ok_or_else(|| Error::Io {
+            path: stem.to_path_buf(),
+            source: std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "the running stem binary is no longer at the path it was started from",
+            ),
+        })?;
 
     let mut problems = Vec::new();
     for harness in Harness::ALL {
         let path = layout::bundle_dir(root, harness).join(bundle::STEM_BINARY);
-        match file_digest(&path)? {
+        match files::bytes_if_present(&path)?.map(files::sha256) {
             None => problems.push(format!("{harness}: no {}", bundle::STEM_BINARY)),
             Some(found) if found != running => problems.push(format!(
                 "{harness}: {} is not the running stem",
@@ -372,13 +374,9 @@ fn hook_entries(root: &Path) -> Result<Finding> {
 
     for harness in Harness::ALL {
         let path = layout::bundle_dir(root, harness).join(bundle::hooks_path(harness));
-        let text = match fs::read_to_string(&path) {
-            Ok(text) => text,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                problems.push(format!("{harness}: no {}", bundle::hooks_path(harness)));
-                continue;
-            }
-            Err(source) => return Err(Error::Io { path, source }),
+        let Some(text) = files::read_if_present(&path)? else {
+            problems.push(format!("{harness}: no {}", bundle::hooks_path(harness)));
+            continue;
         };
         let document: Value = match serde_json::from_str(&text) {
             Ok(document) => document,
@@ -458,18 +456,14 @@ fn git_hooks(root: &Path, beds: &[Bed]) -> Result<Finding> {
     for hook in GitHook::ALL {
         let name = hook.file_name();
         let path = layout::git_hook(root, hook);
-        let found = match fs::read_to_string(&path) {
-            Ok(found) => found,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                problems.push(format!("{name}: not there"));
-                continue;
-            }
-            Err(source) => return Err(Error::Io { path, source }),
+        let Some(found) = files::read_if_present(&path)? else {
+            problems.push(format!("{name}: not there"));
+            continue;
         };
         if found != githooks::render(hook, beds) {
             problems.push(format!("{name}: not what the stem renders for these beds"));
         }
-        if !is_executable(&path)? {
+        if !files::is_executable(&path) {
             problems.push(format!("{name}: not executable, so git will skip it"));
         }
     }
@@ -483,15 +477,11 @@ fn git_hooks(root: &Path, beds: &[Bed]) -> Result<Finding> {
 /// `AGENTS.md` carries the garden block the stem renders for this season and these beds.
 fn block(root: &Path, lock: &Lock, beds: &[Bed]) -> Result<Finding> {
     let path = layout::agents_md(root);
-    let found = match fs::read_to_string(&path) {
-        Ok(found) => found,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(fail(
-                CHECKS[5],
-                format!("{} is not there", layout::AGENTS_MD),
-            ));
-        }
-        Err(source) => return Err(Error::Io { path, source }),
+    let Some(found) = files::read_if_present(&path)? else {
+        return Ok(fail(
+            CHECKS[5],
+            format!("{} is not there", layout::AGENTS_MD),
+        ));
     };
 
     let planted = found
@@ -549,7 +539,12 @@ fn receipts_ref(root: &Path) -> Result<Finding> {
             )
         })
         .collect();
-    let detail = if git_ref_exists(root, gitconfig::RECEIPTS_REF) {
+    let detail = if git::output(
+        root,
+        &["show-ref", "--verify", "--quiet", gitconfig::RECEIPTS_REF],
+    )
+    .is_ok_and(|output| output.status.success())
+    {
         format!("{} is here", gitconfig::RECEIPTS_REF)
     } else {
         format!(
@@ -558,17 +553,6 @@ fn receipts_ref(root: &Path) -> Result<Finding> {
         )
     };
     Ok(verdict(CHECKS[6], problems, detail))
-}
-
-/// Whether git resolves `reference` in this repository, packed or loose.
-fn git_ref_exists(root: &Path, reference: &str) -> bool {
-    std::process::Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(["show-ref", "--verify", "--quiet", reference])
-        .status()
-        .map(|status| status.success())
-        .unwrap_or(false)
 }
 
 /// Every judge placed is the one the lock pins, by the same evidence `lock verify` accepts,
@@ -654,27 +638,6 @@ fn resolved(path: &Path) -> PathBuf {
 
 // ---------------------------------------------------------------------- the edge
 
-/// The sha256 of a file as lowercase hex, or `None` when the file is not there.
-///
-/// # Errors
-///
-/// [`Error::Io`] when the file exists and cannot be read.
-fn file_digest(path: &Path) -> Result<Option<String>> {
-    let bytes = match fs::read(path) {
-        Ok(bytes) => bytes,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(source) => {
-            return Err(Error::Io {
-                path: path.to_path_buf(),
-                source,
-            });
-        }
-    };
-    let mut hasher = Sha256::new();
-    hasher.update(&bytes);
-    Ok(Some(hex::encode(hasher.finalize())))
-}
-
 /// Every value the configuration holds for one key, in git's own order.
 fn values<'a>(configured: &'a [(String, String)], key: &str) -> Vec<&'a str> {
     configured
@@ -682,32 +645,6 @@ fn values<'a>(configured: &'a [(String, String)], key: &str) -> Vec<&'a str> {
         .filter(|(held, _)| held == key)
         .map(|(_, value)| value.as_str())
         .collect()
-}
-
-/// Whether git will run this file as a hook.
-///
-/// # Errors
-///
-/// [`Error::Io`] when the file's permissions cannot be read.
-#[cfg(unix)]
-fn is_executable(path: &Path) -> Result<bool> {
-    use std::os::unix::fs::PermissionsExt;
-
-    let mode = fs::metadata(path)
-        .map_err(|source| Error::Io {
-            path: path.to_path_buf(),
-            source,
-        })?
-        .permissions()
-        .mode();
-    Ok(mode & 0o111 != 0)
-}
-
-/// A platform with no executable bit gives the stem nothing to read, so `doctor` reports the
-/// hook as unproven rather than claiming git will run it.
-#[cfg(not(unix))]
-fn is_executable(_path: &Path) -> Result<bool> {
-    Ok(false)
 }
 
 #[cfg(test)]

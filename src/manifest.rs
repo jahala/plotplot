@@ -13,7 +13,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::bed::{Bed, GitHook, HookEntry, McpServer};
-use crate::error::{Error, Result};
+use crate::error::{Error, Result, one_line};
+use crate::files;
 use crate::harness::Harness;
 use crate::layout;
 
@@ -464,15 +465,9 @@ fn load_manifests(root: &Path) -> Result<Vec<Manifest>> {
 
     let mut manifests = Vec::new();
     for entry in entries {
-        let entry = entry.map_err(|source| Error::Io {
-            path: dir.clone(),
-            source,
-        })?;
+        let entry = entry.map_err(Error::io(&dir))?;
         let path = entry.path();
-        let file_type = entry.metadata().map_err(|source| Error::Io {
-            path: path.clone(),
-            source,
-        })?;
+        let file_type = entry.metadata().map_err(Error::io(&path))?;
         if !file_type.is_dir() {
             continue;
         }
@@ -482,21 +477,10 @@ fn load_manifests(root: &Path) -> Result<Vec<Manifest>> {
             .unwrap_or_default()
             .to_owned();
         let manifest_path = path.join(layout::GARDEN_JSON);
-        let json = match std::fs::read_to_string(&manifest_path) {
-            Ok(json) => json,
-            Err(source) if source.kind() == std::io::ErrorKind::NotFound => {
-                return Err(Error::Bed {
-                    bed: name,
-                    problem: format!("has no {}", manifest_path.display()),
-                });
-            }
-            Err(source) => {
-                return Err(Error::Io {
-                    path: manifest_path,
-                    source,
-                });
-            }
-        };
+        let json = files::read_if_present(&manifest_path)?.ok_or_else(|| Error::Bed {
+            bed: name,
+            problem: format!("has no {}", manifest_path.display()),
+        })?;
         // A planted repository's own manifest under `.plotplot/beds/` is somebody's copy of
         // the repository they planted, not a bed to install. It is skipped rather than
         // refused: nothing about it is wrong, it is simply not a bed.
@@ -551,11 +535,6 @@ fn manifest_validator() -> &'static std::result::Result<jsonschema::Validator, S
 pub(crate) fn compile(schema: &str) -> std::result::Result<jsonschema::Validator, String> {
     let value: Value = serde_json::from_str(schema).map_err(|error| error.to_string())?;
     jsonschema::Validator::new(&value).map_err(|error| error.to_string())
-}
-
-/// Errors are printed one to a line; a validator message that wraps is folded back.
-pub(crate) fn one_line(message: &str) -> String {
-    message.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 #[cfg(test)]

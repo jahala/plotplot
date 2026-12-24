@@ -5,7 +5,7 @@
 //! path first, because that line is what `main.rs` prints on stderr.
 
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// What can go wrong anywhere in the stem.
 #[derive(Debug)]
@@ -64,6 +64,21 @@ pub enum Error {
     Receipt { commit: String, problem: String },
     /// A range the stem will not judge as it stands, named by its base.
     Range { base: String, problem: String },
+}
+
+impl Error {
+    /// The failure to read or write `path`, for `map_err` on whatever the file system said.
+    pub fn io(path: &Path) -> impl FnOnce(std::io::Error) -> Error + '_ {
+        move |source| Error::Io {
+            path: path.to_path_buf(),
+            source,
+        }
+    }
+}
+
+/// Text folded onto one line, for a program or a validator that said it over several.
+pub fn one_line(message: &str) -> String {
+    message.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// The crate's result type; failure always lives here rather than in a panic.
@@ -130,7 +145,6 @@ impl std::error::Error for Error {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
 
     #[test]
     fn io_displays_the_path_first() {

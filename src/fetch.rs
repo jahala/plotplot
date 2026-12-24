@@ -6,8 +6,8 @@
 //! a test hands the deciding a map of bytes instead of a network. The unit under test is
 //! never replaced by that: the verification and placement logic is the same code either way.
 
+use crate::error::one_line;
 use crate::error::{Error, Result};
-use crate::manifest::one_line;
 
 /// The most bytes the stem will hold in memory for one artifact.
 ///

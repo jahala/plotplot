@@ -13,14 +13,14 @@ use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 
-use crate::bundle::make_executable;
 use crate::cli::LockFace;
-use crate::error::{Error, Result};
+use crate::error::{Error, Result, one_line};
 use crate::fetch::{Fetch, Https};
+use crate::files;
+use crate::git;
 use crate::layout;
-use crate::manifest::{self, GitInstall, compile, one_line};
+use crate::manifest::{self, GitInstall, compile};
 
 /// The contracts' lock schema, v1.3.0, embedded so the binary carries its own contract.
 pub const LOCK_SCHEMA: &str = include_str!("../contracts/lock.schema.json");
@@ -115,10 +115,8 @@ pub fn parse_lock_at(path: &Path, toml: &str) -> Result<Lock> {
 /// refuses.
 pub fn read_lock(root: &Path) -> Result<Option<Lock>> {
     let path = layout::garden_lock(root);
-    let toml = match std::fs::read_to_string(&path) {
-        Ok(toml) => toml,
-        Err(source) if source.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(source) => return Err(Error::Io { path, source }),
+    let Some(toml) = files::read_if_present(&path)? else {
+        return Ok(None);
     };
     parse_lock_at(&path, &toml).map(Some)
 }
@@ -134,7 +132,7 @@ pub fn read_lock(root: &Path) -> Result<Option<Lock>> {
 /// [`Error::Git`] when git cannot read `base` as a commit or cannot show its lock, and
 /// whatever [`parse_lock_at`] refuses.
 pub fn read_base_lock(root: &Path, base: &str) -> Result<Option<Lock>> {
-    let commit = git_at(
+    let commit = git::text(
         root,
         &[
             "rev-parse",
@@ -148,21 +146,13 @@ pub fn read_base_lock(root: &Path, base: &str) -> Result<Option<Lock>> {
         stderr: "git cannot read it as a commit".to_owned(),
     })?;
     let blob = format!("{}:{}", commit.trim(), layout::GARDEN_LOCK);
-    let present = Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(["cat-file", "-e", &blob])
-        .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .map_err(|source| Error::Git {
-            command: format!("git cat-file -e {blob}"),
-            stderr: source.to_string(),
-        })?;
-    if !present.success() {
+    if !git::output(root, &["cat-file", "-e", &blob])?
+        .status
+        .success()
+    {
         return Ok(None);
     }
-    let toml = git_at(root, &["show", &blob])?;
+    let toml = git::text(root, &["show", &blob])?;
     parse_lock_at(Path::new(&format!("{base}:{}", layout::GARDEN_LOCK)), &toml).map(Some)
 }
 
@@ -186,7 +176,7 @@ pub fn pinned_as(root: &Path, name: &str, judge: &Judge, platform: &str) -> Resu
             return Ok(Some("no judge is placed".to_owned()));
         }
         return Ok(
-            match read_if_present(&layout::judge_digest(root, &placed))? {
+            match files::read_if_present(&layout::judge_digest(root, &placed))? {
                 Some(recorded) if recorded.trim() == artifact.sha256 => None,
                 Some(recorded) => Some(format!(
                     "the judge placed is {}, and the lock pins {}",
@@ -199,7 +189,7 @@ pub fn pinned_as(root: &Path, name: &str, judge: &Judge, platform: &str) -> Resu
     }
     if let Some(package) = &judge.npm {
         let path = npm_package(root, name, package).join("package.json");
-        let Some(json) = read_if_present(&path)? else {
+        let Some(json) = files::read_if_present(&path)? else {
             return Ok(Some(format!("npm has installed no {package}")));
         };
         let document: Value = serde_json::from_str(&json).map_err(|source| Error::Json {
@@ -222,7 +212,7 @@ pub fn pinned_as(root: &Path, name: &str, judge: &Judge, platform: &str) -> Resu
         if !artifact_dir.join(".git").exists() {
             return Ok(Some("no clone is placed".to_owned()));
         }
-        let head = git_at(&artifact_dir, &["rev-parse", "HEAD"])?;
+        let head = git::text(&artifact_dir, &["rev-parse", "HEAD"])?;
         let head = head.trim();
         return Ok(if head == git.rev {
             None
@@ -407,7 +397,7 @@ fn from_artifact(
     };
 
     let bytes = fetch.fetch(&artifact.url)?;
-    let digest = digest_of(&bytes);
+    let digest = files::sha256(&bytes);
     if digest != artifact.sha256 {
         return Ok(JudgeState::Mismatch {
             expected: artifact.sha256.clone(),
@@ -418,7 +408,7 @@ fn from_artifact(
     // The unpacked tree is the stem's own cache of one artifact; a previous artifact's files
     // must not survive beside the new one's.
     let artifact_dir = layout::bed_artifact(root, name);
-    clear_dir(&artifact_dir)?;
+    files::remove_dir(&artifact_dir)?;
     unpack(&bytes, &artifact.url, &artifact_dir)?;
     place(root, name, &artifact_dir, &digest)
 }
@@ -426,7 +416,7 @@ fn from_artifact(
 /// Copy the executable and the manifest out of an unpacked artifact into the planted tree.
 fn place(root: &Path, name: &str, artifact_dir: &Path, digest: &str) -> Result<JudgeState> {
     let carried_at = artifact_dir.join(layout::GARDEN_JSON);
-    let carried = read_if_present(&carried_at)?;
+    let carried = files::read_if_present(&carried_at)?;
     let binary = match &carried {
         Some(json) => binary_named_by(&carried_at, json, name)?,
         None => name.to_owned(),
@@ -441,15 +431,12 @@ fn place(root: &Path, name: &str, artifact_dir: &Path, digest: &str) -> Result<J
     }
 
     let placed = vacated(root, &binary)?;
-    std::fs::copy(&source, &placed).map_err(|source| Error::Io {
-        path: placed.clone(),
-        source,
-    })?;
-    make_executable(&placed)?;
-    write_file(&layout::judge_digest(root, &binary), &format!("{digest}\n"))?;
+    std::fs::copy(&source, &placed).map_err(Error::io(&placed))?;
+    files::make_executable(&placed)?;
+    files::write(&layout::judge_digest(root, &binary), format!("{digest}\n"))?;
 
     if let Some(json) = &carried {
-        write_file(&layout::bed_manifest(root, name), json)?;
+        files::write(&layout::bed_manifest(root, name), json)?;
     }
 
     Ok(JudgeState::Fetched {
@@ -461,7 +448,7 @@ fn place(root: &Path, name: &str, artifact_dir: &Path, digest: &str) -> Result<J
 /// the dispatcher and the git hooks look for a judge.
 fn from_npm(root: &Path, name: &str, judge: &Judge, package: &str) -> Result<JudgeState> {
     let prefix = layout::npm_prefix(root, name);
-    make_dir(&prefix)?;
+    files::make_dir(&prefix)?;
     let spec = format!("{package}@{}", judge.version);
     let output = Command::new("npm")
         .args(["install", "--prefix"])
@@ -492,7 +479,7 @@ fn from_npm(root: &Path, name: &str, judge: &Judge, package: &str) -> Result<Jud
 fn place_npm(root: &Path, name: &str, package: &str) -> Result<JudgeState> {
     let package_root = npm_package(root, name, package);
     let carried_at = package_root.join(layout::GARDEN_JSON);
-    let carried = read_if_present(&carried_at)?;
+    let carried = files::read_if_present(&carried_at)?;
     let binary = match &carried {
         Some(json) => binary_named_by(&carried_at, json, name)?,
         None => name.to_owned(),
@@ -502,7 +489,7 @@ fn place_npm(root: &Path, name: &str, package: &str) -> Result<JudgeState> {
     symlink(&target, &vacated(root, &binary)?)?;
 
     if let Some(json) = &carried {
-        write_file(&layout::bed_manifest(root, name), json)?;
+        files::write(&layout::bed_manifest(root, name), json)?;
     }
 
     Ok(JudgeState::Fetched {
@@ -530,7 +517,7 @@ fn npm_bin(package_root: &Path, binary: &str, name: &str) -> Result<PathBuf> {
     };
 
     let path = package_root.join("package.json");
-    let json = read_if_present(&path)?
+    let json = files::read_if_present(&path)?
         .ok_or_else(|| refuse(format!("npm installed no {}", path.display())))?;
     let document: Value = serde_json::from_str(&json).map_err(|source| Error::Json {
         path: Some(path.clone()),
@@ -562,7 +549,7 @@ fn npm_bin(package_root: &Path, binary: &str, name: &str) -> Result<PathBuf> {
     }
     // An absolute target, because the link lives in .plotplot/bin/ and is followed from
     // whatever directory a hook happens to run in.
-    std::fs::canonicalize(&bin).map_err(|source| Error::Io { path: bin, source })
+    std::fs::canonicalize(&bin).map_err(Error::io(&bin))
 }
 
 /// A judge pinned as a clone at a commit. There is no release artifact to checksum, so what
@@ -583,25 +570,22 @@ fn from_git(root: &Path, name: &str, git: &GitInstall) -> Result<JudgeState> {
     // so a commit the repository does not carry, or a clone cut short, leaves the old one.
     let artifact_dir = layout::bed_artifact(root, name);
     let incoming = artifact_dir.with_extension("incoming");
-    clear_dir(&incoming)?;
-    make_parent(&incoming)?;
+    files::remove_dir(&incoming)?;
+    files::make_parent(&incoming)?;
     let into = incoming.display().to_string();
     // `--` so a url that reads as an option is a url and nothing else.
-    git_run(
-        None,
+    git::text(
+        Path::new("."),
         &["clone", "--quiet", "--", git.url.as_str(), into.as_str()],
     )?;
-    git_at(&incoming, &["checkout", "--quiet", "--detach", &git.rev])?;
-    clear_dir(&artifact_dir)?;
-    std::fs::rename(&incoming, &artifact_dir).map_err(|source| Error::Io {
-        path: artifact_dir.clone(),
-        source,
-    })?;
+    git::text(&incoming, &["checkout", "--quiet", "--detach", &git.rev])?;
+    files::remove_dir(&artifact_dir)?;
+    std::fs::rename(&incoming, &artifact_dir).map_err(Error::io(&artifact_dir))?;
 
     let carried_at = artifact_dir.join(layout::GARDEN_JSON);
-    let carried = read_if_present(&carried_at)?;
+    let carried = files::read_if_present(&carried_at)?;
     if let Some(json) = &carried {
-        write_file(&layout::bed_manifest(root, name), json)?;
+        files::write(&layout::bed_manifest(root, name), json)?;
     }
     Ok(JudgeState::Fetched {
         manifest: carried.is_some(),
@@ -697,29 +681,10 @@ fn unpack(bytes: &[u8], url: &str, into: &Path) -> Result<()> {
         ));
     }
 
-    make_dir(into)?;
+    files::make_dir(into)?;
     tar::Archive::new(flate2::read::GzDecoder::new(bytes))
         .unpack(into)
         .map_err(|error| refuse(one_line(&error.to_string())))
-}
-
-/// The sha256 of some bytes, as the lowercase hex the lock spells.
-fn digest_of(bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    hex::encode(hasher.finalize())
-}
-
-/// A file's text, or `None` when it is not there.
-fn read_if_present(path: &Path) -> Result<Option<String>> {
-    match std::fs::read_to_string(path) {
-        Ok(text) => Ok(Some(text)),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(source) => Err(Error::Io {
-            path: path.to_path_buf(),
-            source,
-        }),
-    }
 }
 
 /// The executable's file name a `garden.json` declares, falling back to the lock's key for
@@ -735,7 +700,7 @@ fn binary_named_by(path: &Path, json: &str, name: &str) -> Result<String> {
 /// manifest's binary name, or the lock's key when no manifest has been cached yet.
 fn cached_binary_name(root: &Path, name: &str) -> Result<String> {
     let path = layout::bed_manifest(root, name);
-    match read_if_present(&path)? {
+    match files::read_if_present(&path)? {
         Some(json) => binary_named_by(&path, &json, name),
         None => Ok(name.to_owned()),
     }
@@ -747,49 +712,11 @@ fn cached_binary_name(root: &Path, name: &str) -> Result<String> {
 /// and its digest record says nothing about the judge to come.
 fn vacated(root: &Path, binary: &str) -> Result<PathBuf> {
     let placed = layout::judge_binary(root, binary);
-    make_parent(&placed)?;
+    files::make_parent(&placed)?;
     for path in [&placed, &layout::judge_digest(root, binary)] {
-        gone(path, std::fs::remove_file(path))?;
+        files::remove(path)?;
     }
     Ok(placed)
-}
-
-/// Remove a directory the stem itself filled, when it is there.
-fn clear_dir(path: &Path) -> Result<()> {
-    gone(path, std::fs::remove_dir_all(path))
-}
-
-/// The outcome of a removal, where a path that was not there is a path that is gone.
-fn gone(path: &Path, removed: std::io::Result<()>) -> Result<()> {
-    match removed {
-        Err(source) if source.kind() != std::io::ErrorKind::NotFound => Err(Error::Io {
-            path: path.to_path_buf(),
-            source,
-        }),
-        _ => Ok(()),
-    }
-}
-
-fn make_dir(path: &Path) -> Result<()> {
-    std::fs::create_dir_all(path).map_err(|source| Error::Io {
-        path: path.to_path_buf(),
-        source,
-    })
-}
-
-fn make_parent(path: &Path) -> Result<()> {
-    match path.parent() {
-        Some(parent) => make_dir(parent),
-        None => Ok(()),
-    }
-}
-
-fn write_file(path: &Path, contents: &str) -> Result<()> {
-    make_parent(path)?;
-    std::fs::write(path, contents).map_err(|source| Error::Io {
-        path: path.to_path_buf(),
-        source,
-    })
 }
 
 /// The exit status of a process as a number, or the word for a signal that carried none.
@@ -802,10 +729,7 @@ fn exit_of(status: &std::process::ExitStatus) -> String {
 
 #[cfg(unix)]
 fn symlink(target: &Path, link: &Path) -> Result<()> {
-    std::os::unix::fs::symlink(target, link).map_err(|source| Error::Io {
-        path: link.to_path_buf(),
-        source,
-    })
+    std::os::unix::fs::symlink(target, link).map_err(Error::io(link))
 }
 
 /// A platform without symlinks cannot be given one, and the stem says so rather than
@@ -819,36 +743,6 @@ fn symlink(_target: &Path, link: &Path) -> Result<()> {
             "this platform has no symlinks, so the stem cannot place an npm-resolved judge",
         ),
     })
-}
-
-/// Run git, in `at` when one is given, and hand back its stdout.
-///
-/// # Errors
-///
-/// [`Error::Git`] when git could not be run or exited non-zero, carrying what it said.
-fn git_run(at: Option<&Path>, args: &[&str]) -> Result<String> {
-    let mut command = Command::new("git");
-    if let Some(at) = at {
-        command.arg("-C").arg(at);
-    }
-    command.args(args);
-
-    let spelled = || format!("git {}", args.join(" "));
-    let output = command.output().map_err(|source| Error::Git {
-        command: spelled(),
-        stderr: one_line(&source.to_string()),
-    })?;
-    if !output.status.success() {
-        return Err(Error::Git {
-            command: spelled(),
-            stderr: one_line(&String::from_utf8_lossy(&output.stderr)),
-        });
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
-}
-
-fn git_at(at: &Path, args: &[&str]) -> Result<String> {
-    git_run(Some(at), args)
 }
 
 #[cfg(test)]
@@ -1238,7 +1132,7 @@ mod verify_tests {
     fn a_matching_artifact_is_fetched_unpacked_placed_and_its_manifest_cached() {
         let root = tempfile::tempdir().expect("a temp root");
         let bytes = artifact();
-        let digest = digest_of(&bytes);
+        let digest = files::sha256(&bytes);
         let lock = lock_pinning("weeder", PLATFORM, URL, &digest);
         let fetcher = FromMap::serving(URL, bytes);
 
@@ -1271,7 +1165,7 @@ mod verify_tests {
     fn a_second_verify_is_verified_and_fetches_nothing() {
         let root = tempfile::tempdir().expect("a temp root");
         let bytes = artifact();
-        let digest = digest_of(&bytes);
+        let digest = files::sha256(&bytes);
         let lock = lock_pinning("weeder", PLATFORM, URL, &digest);
         let fetcher = FromMap::serving(URL, bytes);
 
@@ -1287,7 +1181,7 @@ mod verify_tests {
     fn a_digest_the_bytes_do_not_have_is_a_mismatch_and_places_nothing() {
         let root = tempfile::tempdir().expect("a temp root");
         let bytes = artifact();
-        let real = digest_of(&bytes);
+        let real = files::sha256(&bytes);
         let wrong = "0".repeat(64);
         let lock = lock_pinning("weeder", PLATFORM, URL, &wrong);
         let fetcher = FromMap::serving(URL, bytes);
@@ -1308,21 +1202,21 @@ mod verify_tests {
     fn a_lock_that_moved_refetches_and_replaces_the_stale_judge() {
         let root = tempfile::tempdir().expect("a temp root");
         let bytes = artifact();
-        let digest = digest_of(&bytes);
+        let digest = files::sha256(&bytes);
         let lock = lock_pinning("weeder", PLATFORM, URL, &digest);
         let fetcher = FromMap::serving(URL, bytes);
 
         // What a bump leaves behind: the previous version's judge and the record of its bytes.
         let stale = "1".repeat(64);
-        write_file(&layout::judge_binary(root.path(), "weeder"), "an old judge")
+        files::write(&layout::judge_binary(root.path(), "weeder"), "an old judge")
             .expect("a judge already on disk");
-        write_file(
+        files::write(
             &layout::judge_digest(root.path(), "weeder"),
-            &format!("{stale}\n"),
+            format!("{stale}\n"),
         )
         .expect("its companion");
         let old_artifact = layout::bed_artifact(root.path(), "weeder").join("left-over");
-        write_file(&old_artifact, "from the previous artifact").expect("an old artifact file");
+        files::write(&old_artifact, "from the previous artifact").expect("an old artifact file");
 
         let reports = verify(root.path(), &lock, PLATFORM, &fetcher).expect("a report");
         assert_eq!(only(&reports).state, JudgeState::Fetched { manifest: true });
@@ -1359,11 +1253,11 @@ mod verify_tests {
         let fetcher = FromMap::serving(URL, served.clone());
 
         let stale = "1".repeat(64);
-        write_file(&layout::judge_binary(root.path(), "weeder"), "an old judge")
+        files::write(&layout::judge_binary(root.path(), "weeder"), "an old judge")
             .expect("a judge already on disk");
-        write_file(
+        files::write(
             &layout::judge_digest(root.path(), "weeder"),
-            &format!("{stale}\n"),
+            format!("{stale}\n"),
         )
         .expect("its companion");
 
@@ -1372,7 +1266,7 @@ mod verify_tests {
             only(&reports).state,
             JudgeState::Mismatch {
                 expected: pinned,
-                actual: digest_of(&served),
+                actual: files::sha256(&served),
             }
         );
         assert_eq!(
@@ -1394,7 +1288,7 @@ mod verify_tests {
     fn a_platform_the_judge_does_not_cover_is_missing_and_names_it() {
         let root = tempfile::tempdir().expect("a temp root");
         let bytes = artifact();
-        let digest = digest_of(&bytes);
+        let digest = files::sha256(&bytes);
         let lock = lock_pinning("weeder", OTHER_PLATFORM, URL, &digest);
         let fetcher = FromMap::serving(URL, bytes);
 
@@ -1410,7 +1304,7 @@ mod verify_tests {
     fn an_artifact_with_no_manifest_is_fetched_and_says_so() {
         let root = tempfile::tempdir().expect("a temp root");
         let bytes = tarball(&[("tilth", EXECUTABLE)]);
-        let digest = digest_of(&bytes);
+        let digest = files::sha256(&bytes);
         let lock = lock_pinning("tilth", PLATFORM, URL, &digest);
         let fetcher = FromMap::serving(URL, bytes);
 
@@ -1438,7 +1332,7 @@ mod verify_tests {
             ("weeder-cli", EXECUTABLE),
             ("garden.json", manifest.as_bytes()),
         ]);
-        let digest = digest_of(&bytes);
+        let digest = files::sha256(&bytes);
         let lock = lock_pinning("weeder", PLATFORM, URL, &digest);
         let fetcher = FromMap::serving(URL, bytes);
 
@@ -1456,7 +1350,7 @@ mod verify_tests {
     fn an_artifact_missing_the_executable_it_names_is_refused_by_path() {
         let root = tempfile::tempdir().expect("a temp root");
         let bytes = tarball(&[("garden.json", weeder_manifest().as_bytes())]);
-        let digest = digest_of(&bytes);
+        let digest = files::sha256(&bytes);
         let lock = lock_pinning("weeder", PLATFORM, URL, &digest);
         let fetcher = FromMap::serving(URL, bytes);
 
@@ -1474,7 +1368,7 @@ mod verify_tests {
         let root = tempfile::tempdir().expect("a temp root");
         let url = "https://example.invalid/weeder-x86_64-pc-windows-msvc.zip";
         let bytes = artifact();
-        let digest = digest_of(&bytes);
+        let digest = files::sha256(&bytes);
         let lock = lock_pinning("weeder", PLATFORM, url, &digest);
         let fetcher = FromMap::serving(url, bytes);
 
@@ -1600,15 +1494,15 @@ mod verify_tests {
     fn the_face_prints_a_line_per_judge_and_answers_zero() {
         let root = tempfile::tempdir().expect("a temp root");
         let bytes = artifact();
-        let digest = digest_of(&bytes);
+        let digest = files::sha256(&bytes);
         let url = format!(
             "https://example.invalid/weeder-{}.tar.gz",
             crate::lock::platform()
         );
         let lock = lock_pinning("weeder", crate::lock::platform(), &url, &digest);
-        write_file(
+        files::write(
             &layout::garden_lock(root.path()),
-            &toml::to_string(&lock).expect("the lock serialises"),
+            toml::to_string(&lock).expect("the lock serialises"),
         )
         .expect("a lock at the root");
         let fetcher = FromMap::serving(&url, bytes);
@@ -1625,9 +1519,9 @@ mod verify_tests {
     fn the_face_answers_three_when_a_judge_is_missing() {
         let root = tempfile::tempdir().expect("a temp root");
         let lock = lock_pinning("weeder", "sparc-unknown-linux-gnu", URL, &"0".repeat(64));
-        write_file(
+        files::write(
             &layout::garden_lock(root.path()),
-            &toml::to_string(&lock).expect("the lock serialises"),
+            toml::to_string(&lock).expect("the lock serialises"),
         )
         .expect("a lock at the root");
         let fetcher = FromMap::serving(URL, Vec::new());
@@ -1880,9 +1774,9 @@ mod verify_tests {
 
         let mut manifest: Value = serde_json::from_str(&weeder_manifest()).expect("the manifest");
         manifest["install"]["binary_name"] = "weeder-cli".into();
-        write_file(
+        files::write(
             &layout::bed_manifest(root.path(), "weeder"),
-            &manifest.to_string(),
+            manifest.to_string(),
         )
         .expect("a cached manifest");
         assert_eq!(named("weeder"), "weeder-cli");
@@ -1893,7 +1787,7 @@ mod verify_tests {
     fn an_artifact_judge_is_pinned_as_placed_only_by_its_own_digest_record() {
         let root = tempfile::tempdir().expect("a temp root");
         let bytes = artifact();
-        let digest = digest_of(&bytes);
+        let digest = files::sha256(&bytes);
         let lock = lock_pinning("weeder", PLATFORM, URL, &digest);
         verify(root.path(), &lock, PLATFORM, &FromMap::serving(URL, bytes)).expect("a fetch");
         let judge = &lock.judges["weeder"];

@@ -16,10 +16,9 @@
 //! Nothing here reads the current directory: the repository root is a parameter, and every
 //! path under it comes from [`crate::layout`].
 
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
-use std::sync::mpsc::{self, Receiver};
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use crate::bed::Bed;
@@ -30,6 +29,7 @@ use crate::friction::{self, SystemClock};
 use crate::harness::{Answer, Harness, Payload, exit_code, parse_payload, render_answer};
 use crate::layout;
 use crate::manifest;
+use crate::process::{Ended, drain, reader, wait_until};
 use crate::receipt;
 
 /// The tool call may proceed.
@@ -46,8 +46,6 @@ pub const STOP_TIMEOUT: Duration = Duration::from_secs(4);
 /// What a bed gets on every other event.
 pub const TOOL_TIMEOUT: Duration = Duration::from_secs(8);
 
-/// How often a waiting dispatcher looks to see whether a bed has answered.
-const POLL: Duration = Duration::from_millis(2);
 /// How long a bed's output is still collected after the bed itself has ended. A child that
 /// left a grandchild holding the pipe open does not get to hold the dispatcher with it.
 const DRAIN: Duration = Duration::from_millis(250);
@@ -376,53 +374,6 @@ fn call(harness: Harness, payload_json: &str, bed: &Registered, timeout: Duratio
         )),
         Ended::Failed(problem) => cannot(format!("{}: {problem}\n{err}", bed.bed)),
     }
-}
-
-/// How a child ended.
-enum Ended {
-    /// It exited; `None` when a signal killed it and there is no code to read.
-    Exited(Option<i32>),
-    /// It was still running at the timeout and was killed.
-    TimedOut,
-    /// The dispatcher could not wait for it.
-    Failed(String),
-}
-
-/// Wait for a child, killing it at the deadline.
-fn wait_until(child: &mut Child, timeout: Duration) -> Ended {
-    let deadline = Instant::now() + timeout;
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return Ended::Exited(status.code()),
-            Ok(None) => {}
-            Err(source) => return Ended::Failed(source.to_string()),
-        }
-        if Instant::now() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Ended::TimedOut;
-        }
-        std::thread::sleep(POLL);
-    }
-}
-
-/// Read one of a child's streams to its end, off the thread that waits for the child.
-fn reader<R: Read + Send + 'static>(source: Option<R>) -> Receiver<String> {
-    let (sender, receiver) = mpsc::channel();
-    if let Some(mut source) = source {
-        std::thread::spawn(move || {
-            let mut bytes = Vec::new();
-            let _ = source.read_to_end(&mut bytes);
-            let _ = sender.send(String::from_utf8_lossy(&bytes).into_owned());
-        });
-    }
-    receiver
-}
-
-/// What a stream carried, or nothing when the pipe outlived the child that owned it.
-fn drain(stream: Receiver<String>, deadline: Instant) -> String {
-    let left = deadline.saturating_duration_since(Instant::now());
-    stream.recv_timeout(left).unwrap_or_default()
 }
 
 /// Merge what the beds said: deny over cannot-judge over allow.

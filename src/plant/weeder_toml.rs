@@ -7,7 +7,7 @@
 //! already names the gate there is nothing to plant, and when it names other paths the stem
 //! asks for the one line rather than editing a table it does not own.
 
-use crate::error::{Error, Result};
+use crate::error::{Error, Result, one_line};
 use crate::layout;
 use crate::plant::region::{self, Markers};
 
@@ -49,7 +49,7 @@ pub fn planted(weeder_toml: &str, gate: &str) -> Result<Option<String>> {
         refuse(format!(
             "{}: {}",
             layout::WEEDER_TOML,
-            crate::manifest::one_line(&error.to_string())
+            one_line(&error.to_string())
         ))
     })?;
 

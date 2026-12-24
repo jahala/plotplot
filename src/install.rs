@@ -25,9 +25,9 @@ use std::process::Command;
 use serde_json::{Map, Value};
 
 use crate::bundle::{self, FileTree};
-use crate::error::{Error, Result};
+use crate::error::{Error, Result, one_line};
+use crate::files::{copy_if_changed, read_if_present, write_if_changed};
 use crate::harness::Harness;
-use crate::init::write_if_changed;
 use crate::layout;
 
 /// The marketplace Claude Code installs the bundle out of, and the name `init` asks for.
@@ -446,20 +446,20 @@ pub fn merge_codex_config(
 
     let mut table: toml::Table = match existing {
         None => toml::Table::new(),
-        Some(text) => text.parse().map_err(|error: toml::de::Error| {
-            refuse(crate::manifest::one_line(&error.to_string()))
-        })?,
+        Some(text) => text
+            .parse()
+            .map_err(|error: toml::de::Error| refuse(one_line(&error.to_string())))?,
     };
 
     if servers.is_empty() {
         return Ok(None);
     }
     let servers = toml::Value::try_from(Value::Object(servers.clone()))
-        .map_err(|error| refuse(crate::manifest::one_line(&error.to_string())))?;
+        .map_err(|error| refuse(one_line(&error.to_string())))?;
     table.insert("mcp_servers".to_owned(), servers);
 
-    let text = toml::to_string_pretty(&table)
-        .map_err(|error| refuse(crate::manifest::one_line(&error.to_string())))?;
+    let text =
+        toml::to_string_pretty(&table).map_err(|error| refuse(one_line(&error.to_string())))?;
     Ok(Some(text))
 }
 
@@ -508,7 +508,7 @@ fn run_claude(root: &Path, args: &[&str]) -> Result<()> {
                 Some(code) => code.to_string(),
                 None => "on a signal".to_owned(),
             },
-            crate::manifest::one_line(&said)
+            one_line(&said)
         )));
     }
     Ok(())
@@ -525,31 +525,6 @@ fn mirror(tree: &FileTree, into: &Path) -> Result<Vec<PathBuf>> {
         }
     }
     Ok(changed)
-}
-
-/// Copy `from` to `to` when their bytes differ, keeping `to` runnable.
-fn copy_if_changed(from: &Path, to: &Path) -> Result<bool> {
-    let bytes = std::fs::read(from).map_err(|source| Error::Io {
-        path: from.to_path_buf(),
-        source,
-    })?;
-    if !write_if_changed(to, &bytes)? {
-        return Ok(false);
-    }
-    bundle::make_executable(to)?;
-    Ok(true)
-}
-
-/// A file's contents, or `None` when it is not there.
-fn read_if_present(path: &Path) -> Result<Option<String>> {
-    match std::fs::read_to_string(path) {
-        Ok(text) => Ok(Some(text)),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(source) => Err(Error::Io {
-            path: path.to_path_buf(),
-            source,
-        }),
-    }
 }
 
 /// A path as `init` prints it: relative to the repository when it is inside one.

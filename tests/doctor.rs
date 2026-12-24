@@ -223,7 +223,7 @@ fn planted() -> (tempfile::TempDir, tempfile::TempDir) {
         &garden_block::replace_in("# the fixture garden\n", &block).expect("a plantable AGENTS.md"),
     );
 
-    gitconfig::apply(path, &gitconfig::desired(path)).expect("git takes the planted entries");
+    gitconfig::apply(path, &gitconfig::desired()).expect("git takes the planted entries");
 
     (root, home)
 }

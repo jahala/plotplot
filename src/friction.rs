@@ -24,11 +24,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 
 use crate::checkout::{Checkout, RepoPath};
 use crate::cli::{FrictionArgs, FrictionFace};
 use crate::error::{Error, Result};
+use crate::files;
 use crate::harness::{Harness, Payload, parse_payload};
 use crate::layout;
 use crate::shell::{Script, unquote};
@@ -509,7 +509,7 @@ fn before_tool(envelope: &Envelope, state: &mut SessionState) -> Vec<Record> {
         Some(input) => input.to_string(),
         None => String::new(),
     };
-    let hash = hex::encode(Sha256::digest(format!("{tool}\u{0}{input}").as_bytes()));
+    let hash = files::sha256(format!("{tool}\u{0}{input}").as_bytes());
 
     let repeated = state.recent_inputs.iter().any(|seen| seen == &hash);
     state.recent_inputs.push(hash);
@@ -587,7 +587,7 @@ fn repeated_paths(
         let path = envelope.checkout.place(&raw);
         let key = match &path {
             RepoPath::Inside(relative) => relative.clone(),
-            RepoPath::Outside => hex::encode(Sha256::digest(raw.as_bytes())),
+            RepoPath::Outside => files::sha256(raw.as_bytes()),
         };
         let seen = counter(state).entry(key).or_insert(0);
         *seen += 1;
@@ -816,7 +816,7 @@ pub fn emit(root: &Path, payload: &Payload, now: &dyn Now) -> Result<usize> {
     append(root, &records, &time, &month)?;
 
     if payload.event == payload.harness.session_end_event() {
-        prune_state(&state_path)?;
+        files::remove(&state_path)?;
     } else {
         write_state(&state_path, &state)?;
     }
@@ -907,20 +907,14 @@ fn append(root: &Path, records: &[Record], time: &str, month: &str) -> Result<()
         lines.push('\n');
     }
 
-    create_dir(&layout::friction_dir(root))?;
+    files::make_dir(&layout::friction_dir(root))?;
     let mut file = fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(&journal)
-        .map_err(|source| Error::Io {
-            path: journal.clone(),
-            source,
-        })?;
+        .map_err(Error::io(&journal))?;
     file.write_all(lines.as_bytes())
-        .map_err(|source| Error::Io {
-            path: journal.clone(),
-            source,
-        })
+        .map_err(Error::io(&journal))
 }
 
 /// `plotplot friction emit --harness <h>`: the face, from arguments and stdin to an exit code.
@@ -951,17 +945,8 @@ pub fn run(
 
 /// The session's state as it stands, or a fresh one when the session is new.
 pub fn read_state(path: &Path) -> Result<SessionState> {
-    let text = match fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(source) if source.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(SessionState::new());
-        }
-        Err(source) => {
-            return Err(Error::Io {
-                path: path.to_path_buf(),
-                source,
-            });
-        }
+    let Some(text) = files::read_if_present(path)? else {
+        return Ok(SessionState::new());
     };
     serde_json::from_str(&text).map_err(|source| Error::Json {
         path: Some(path.to_path_buf()),
@@ -976,33 +961,12 @@ fn write_state(path: &Path, state: &SessionState) -> Result<()> {
             source: std::io::Error::other("the state path has no directory"),
         });
     };
-    create_dir(directory)?;
+    files::make_dir(directory)?;
     let text = serde_json::to_string(state).map_err(|source| Error::Json {
         path: Some(path.to_path_buf()),
         source,
     })?;
-    fs::write(path, text).map_err(|source| Error::Io {
-        path: path.to_path_buf(),
-        source,
-    })
-}
-
-fn prune_state(path: &Path) -> Result<()> {
-    match fs::remove_file(path) {
-        Ok(()) => Ok(()),
-        Err(source) if source.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(source) => Err(Error::Io {
-            path: path.to_path_buf(),
-            source,
-        }),
-    }
-}
-
-fn create_dir(path: &Path) -> Result<()> {
-    fs::create_dir_all(path).map_err(|source| Error::Io {
-        path: path.to_path_buf(),
-        source,
-    })
+    fs::write(path, text).map_err(Error::io(path))
 }
 
 /// A session id safe to spell inside a file name, or an error naming why it is not.

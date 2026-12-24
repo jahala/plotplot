@@ -16,17 +16,18 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Stdio};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sha2::{Digest as _, Sha256};
 
 use crate::cli::{ReceiptArgs, ReceiptFace, SealArgs, ShowArgs, VerifyArgs};
-use crate::error::{Error, Result};
+use crate::error::{Error, Result, one_line};
+use crate::files;
 use crate::friction::{
     Now, SessionState, SystemClock, harness_label, harness_version, session_file_name, usage_tokens,
 };
+use crate::git;
 use crate::harness::{Payload, parse_payload};
 use crate::plant::gitconfig;
 use crate::{layout, sarif};
@@ -131,22 +132,16 @@ pub fn draft(root: &Path, payload: &Payload) -> Result<PathBuf> {
     let session = session_file_name(session)?;
 
     let state_path = layout::friction_state(root, session);
-    let (state, summary) = match fs::read(&state_path) {
-        Ok(bytes) => {
+    let (state, summary) = match files::bytes_if_present(&state_path)? {
+        Some(bytes) => {
             let state: SessionState =
                 serde_json::from_slice(&bytes).map_err(|source| Error::Json {
                     path: Some(state_path.clone()),
                     source,
                 })?;
-            (Some(state), Some(hex::encode(Sha256::digest(&bytes))))
+            (Some(state), Some(files::sha256(&bytes)))
         }
-        Err(source) if source.kind() == std::io::ErrorKind::NotFound => (None, None),
-        Err(source) => {
-            return Err(Error::Io {
-                path: state_path,
-                source,
-            });
-        }
+        None => (None, None),
     };
 
     let draft = build(payload, state.as_ref(), summary)?;
@@ -154,15 +149,9 @@ pub fn draft(root: &Path, payload: &Payload) -> Result<PathBuf> {
         .map_err(|source| Error::Json { path: None, source })?;
 
     let directory = layout::receipt_drafts_dir(root);
-    fs::create_dir_all(&directory).map_err(|source| Error::Io {
-        path: directory,
-        source,
-    })?;
+    fs::create_dir_all(&directory).map_err(Error::io(&directory))?;
     let path = layout::receipt_draft(root, session);
-    fs::write(&path, format!("{text}\n")).map_err(|source| Error::Io {
-        path: path.clone(),
-        source,
-    })?;
+    fs::write(&path, format!("{text}\n")).map_err(Error::io(&path))?;
     Ok(path)
 }
 
@@ -516,13 +505,8 @@ fn friction_summary(drafts: &[Draft]) -> Option<Sha256Digest> {
     if digests.is_empty() {
         return None;
     }
-    let mut hasher = Sha256::new();
-    for digest in digests {
-        hasher.update(digest.as_bytes());
-        hasher.update(b"\n");
-    }
     Some(Sha256Digest {
-        sha256: hex::encode(hasher.finalize()),
+        sha256: files::sha256(digests.join("\n") + "\n"),
     })
 }
 
@@ -575,7 +559,7 @@ pub fn note_text(statement: &Statement) -> Result<String> {
     let json = serde_json::to_string_pretty(statement)
         .map_err(|source| Error::Json { path: None, source })?;
     let bytes = format!("{json}\n");
-    let digest = hex::encode(Sha256::digest(bytes.as_bytes()));
+    let digest = files::sha256(bytes.as_bytes());
     Ok(format!("{bytes}{DIGEST_PREFIX}{digest}\n"))
 }
 
@@ -677,48 +661,10 @@ pub fn check_id(path: &str, line: &str, file: &str) -> Option<String> {
 
 // ------------------------------------------------------------------ the edge: git
 
-/// Run git in `root` and hand back whatever it said, however it exited.
-///
-/// The stem talks to git through the binary rather than a library, so what a hook sees and
-/// what this reads are the same git, with the same configuration and the same includes.
-fn git_output(root: &Path, args: &[&str]) -> Result<Output> {
-    Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(args)
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|source| Error::Git {
-            command: spelled(root, args),
-            stderr: crate::manifest::one_line(&source.to_string()),
-        })
-}
-
-/// Run git in `root` and hand back its stdout, refusing anything but success.
-///
-/// # Errors
-///
-/// [`Error::Git`] when git could not be run or exited non-zero, carrying what it said.
-fn git_text(root: &Path, args: &[&str]) -> Result<String> {
-    let output = git_output(root, args)?;
-    if !output.status.success() {
-        return Err(Error::Git {
-            command: spelled(root, args),
-            stderr: crate::manifest::one_line(&String::from_utf8_lossy(&output.stderr)),
-        });
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
-}
-
-/// The command as an error should name it.
-fn spelled(root: &Path, args: &[&str]) -> String {
-    format!("git -C {} {}", root.display(), args.join(" "))
-}
-
 /// The full hash of a revision's commit, refusing anything that is not one.
 pub fn commit_of(root: &Path, rev: &str) -> Result<String> {
     Ok(
-        git_text(root, &["rev-parse", &format!("{rev}^{{commit}}")])?
+        git::text(root, &["rev-parse", &format!("{rev}^{{commit}}")])?
             .trim()
             .to_owned(),
     )
@@ -726,7 +672,7 @@ pub fn commit_of(root: &Path, rev: &str) -> Result<String> {
 
 /// The hash of the tree a commit points at.
 pub fn tree_of(root: &Path, rev: &str) -> Result<String> {
-    Ok(git_text(root, &["rev-parse", &format!("{rev}^{{tree}}")])?
+    Ok(git::text(root, &["rev-parse", &format!("{rev}^{{tree}}")])?
         .trim()
         .to_owned())
 }
@@ -734,7 +680,7 @@ pub fn tree_of(root: &Path, rev: &str) -> Result<String> {
 /// The abbreviation git itself would print for a commit, so a line names it the way every
 /// other tool in the repository does.
 fn short_of(root: &Path, commit: &str) -> Result<String> {
-    Ok(git_text(root, &["rev-parse", "--short", commit])?
+    Ok(git::text(root, &["rev-parse", "--short", commit])?
         .trim()
         .to_owned())
 }
@@ -746,7 +692,7 @@ fn short_of(root: &Path, commit: &str) -> Result<String> {
 /// [`Error::Git`] when git cannot resolve the revision or the range.
 pub fn commits(root: &Path, rev: Option<&str>, range: Option<&str>) -> Result<Vec<String>> {
     if let Some(range) = range {
-        return Ok(git_text(root, &["rev-list", "--reverse", range])?
+        return Ok(git::text(root, &["rev-list", "--reverse", range])?
             .lines()
             .map(str::to_owned)
             .collect());
@@ -765,22 +711,14 @@ pub fn commits(root: &Path, rev: Option<&str>, range: Option<&str>) -> Result<Ve
 /// [`Error::Git`] when git could not be run or failed for a reason other than the absence of
 /// a note; [`Error::Receipt`] when the note's bytes are not UTF-8.
 pub fn read_note(root: &Path, commit: &str) -> Result<Option<String>> {
-    let listed = git_output(
-        root,
-        &["notes", "--ref", gitconfig::RECEIPTS_REF, "list", commit],
-    )?;
+    let listing = ["notes", "--ref", gitconfig::RECEIPTS_REF, "list", commit];
+    let listed = git::output(root, &listing)?;
     // git answers 1 for an object with no note, which is an answer and not a failure.
     if listed.status.code() == Some(1) {
         return Ok(None);
     }
     if !listed.status.success() {
-        return Err(Error::Git {
-            command: spelled(
-                root,
-                &["notes", "--ref", gitconfig::RECEIPTS_REF, "list", commit],
-            ),
-            stderr: crate::manifest::one_line(&String::from_utf8_lossy(&listed.stderr)),
-        });
+        return Err(git::refused(root, &listing, &listed));
     }
     let blob = String::from_utf8_lossy(&listed.stdout)
         .split_whitespace()
@@ -791,12 +729,10 @@ pub fn read_note(root: &Path, commit: &str) -> Result<Option<String>> {
         return Ok(None);
     }
 
-    let bytes = git_output(root, &["cat-file", "blob", &blob])?;
+    let reading = ["cat-file", "blob", blob.as_str()];
+    let bytes = git::output(root, &reading)?;
     if !bytes.status.success() {
-        return Err(Error::Git {
-            command: spelled(root, &["cat-file", "blob", &blob]),
-            stderr: crate::manifest::one_line(&String::from_utf8_lossy(&bytes.stderr)),
-        });
+        return Err(git::refused(root, &reading, &bytes));
     }
     String::from_utf8(bytes.stdout)
         .map(Some)
@@ -825,52 +761,12 @@ pub fn write_note(root: &Path, commit: &str, text: &str) -> Result<()> {
         "-",
         commit,
     ];
-    let mut child = Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|source| Error::Git {
-            command: spelled(root, &args),
-            stderr: crate::manifest::one_line(&source.to_string()),
-        })?;
-
-    match child.stdin.take() {
-        Some(mut stdin) => stdin
-            .write_all(text.as_bytes())
-            .map_err(|source| Error::Git {
-                command: spelled(root, &args),
-                stderr: crate::manifest::one_line(&source.to_string()),
-            })?,
-        None => {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(Error::Git {
-                command: spelled(root, &args),
-                stderr: "git took no stdin, so the note could not be handed to it".to_owned(),
-            });
-        }
-    }
-
-    let output = child.wait_with_output().map_err(|source| Error::Git {
-        command: spelled(root, &args),
-        stderr: crate::manifest::one_line(&source.to_string()),
-    })?;
-    if !output.status.success() {
-        return Err(Error::Git {
-            command: spelled(root, &args),
-            stderr: crate::manifest::one_line(&String::from_utf8_lossy(&output.stderr)),
-        });
-    }
-    Ok(())
+    git::text_from(root, &args, text).map(|_| ())
 }
 
 /// The url `origin` is at, or `None` when the repository has no such remote.
 fn origin_url(root: &Path) -> Result<Option<String>> {
-    let output = git_output(root, &["config", "--get", "remote.origin.url"])?;
+    let output = git::output(root, &["config", "--get", "remote.origin.url"])?;
     if !output.status.success() {
         return Ok(None);
     }
@@ -899,7 +795,7 @@ fn subject_name(root: &Path, commit: &str) -> Result<String> {
 
 /// The paths one commit changed.
 fn changed_files(root: &Path, commit: &str) -> Result<Vec<String>> {
-    let text = git_text(
+    let text = git::text(
         root,
         &[
             "-c",
@@ -916,7 +812,7 @@ fn changed_files(root: &Path, commit: &str) -> Result<Vec<String>> {
 
 /// The stamps one commit's diff added to the loops.
 fn stamps(root: &Path, commit: &str) -> Result<Vec<Stamp>> {
-    let diff = git_text(
+    let diff = git::text(
         root,
         &[
             "-c",
@@ -937,7 +833,7 @@ fn stamps(root: &Path, commit: &str) -> Result<Vec<Stamp>> {
         let file = match files.get(&path) {
             Some(file) => file,
             None => {
-                let text = git_text(root, &["show", &format!("{commit}:{path}")])?;
+                let text = git::text(root, &["show", &format!("{commit}:{path}")])?;
                 files.entry(path.clone()).or_insert(text)
             }
         };
@@ -989,7 +885,7 @@ fn weeder_verification(root: &Path, commit: &str) -> (Option<WeederResult>, Opti
         Ok(log) => (
             Some(WeederResult {
                 sarif: Sha256Digest {
-                    sha256: hex::encode(Sha256::digest(printed.as_bytes())),
+                    sha256: files::sha256(printed.as_bytes()),
                 },
                 block: sarif::block_count(&log),
                 warn: sarif::level_count(&log, sarif::WARNING_LEVEL),
@@ -1041,10 +937,7 @@ fn load_drafts(root: &Path, commit: &str) -> Result<Vec<(PathBuf, Draft)>> {
 
     let mut drafts = Vec::new();
     for path in by_session.into_values() {
-        let bytes = fs::read(&path).map_err(|source| Error::Io {
-            path: path.clone(),
-            source,
-        })?;
+        let bytes = fs::read(&path).map_err(Error::io(&path))?;
         let draft: Draft = serde_json::from_slice(&bytes).map_err(|source| Error::Json {
             path: Some(path.clone()),
             source,
@@ -1065,19 +958,13 @@ fn put_away(root: &Path, commit: &str, folded: &[(PathBuf, Draft)]) -> Result<()
             continue;
         }
         if !made {
-            fs::create_dir_all(&sealed).map_err(|source| Error::Io {
-                path: sealed.clone(),
-                source,
-            })?;
+            fs::create_dir_all(&sealed).map_err(Error::io(&sealed))?;
             made = true;
         }
         let Some(name) = path.file_name() else {
             continue;
         };
-        fs::rename(path, sealed.join(name)).map_err(|source| Error::Io {
-            path: path.clone(),
-            source,
-        })?;
+        fs::rename(path, sealed.join(name)).map_err(Error::io(path))?;
     }
     Ok(())
 }
@@ -1141,7 +1028,7 @@ pub fn seal(root: &Path, rev: &str, now: &dyn Now) -> Result<Seal> {
 /// digest line is the digest of the bytes above it.
 fn readable(note: &str) -> Option<Statement> {
     let (bytes, claimed) = split_note(note)?;
-    if hex::encode(Sha256::digest(bytes.as_bytes())) != claimed {
+    if files::sha256(bytes.as_bytes()) != claimed {
         return None;
     }
     serde_json::from_str(bytes).ok()
@@ -1163,7 +1050,7 @@ pub fn check(root: &Path, commit: &str, require_signed: bool) -> Result<Verdict>
         ));
     };
 
-    let actual = hex::encode(Sha256::digest(bytes.as_bytes()));
+    let actual = files::sha256(bytes.as_bytes());
     if actual != claimed {
         return Ok(Verdict::Invalid(format!(
             "receipt digest mismatch: the note claims sha256 {claimed}, its statement hashes \
@@ -1176,7 +1063,7 @@ pub fn check(root: &Path, commit: &str, require_signed: bool) -> Result<Verdict>
         Err(problem) => {
             return Ok(Verdict::Invalid(format!(
                 "receipt malformed: {}",
-                crate::manifest::one_line(&problem.to_string())
+                one_line(&problem.to_string())
             )));
         }
     };
@@ -1231,7 +1118,7 @@ pub fn show(root: &Path, rev: &str) -> Result<String> {
     let statement: Statement = serde_json::from_str(bytes).map_err(|source| {
         refuse(format!(
             "carries a note the stem cannot read as a statement: {}",
-            crate::manifest::one_line(&source.to_string())
+            one_line(&source.to_string())
         ))
     })?;
 
@@ -1632,12 +1519,10 @@ mod tests {
         assert!(one_way.is_some());
         assert_ne!(one_way, other_way, "the order of the drafts is part of it");
 
-        let mut hasher = Sha256::new();
-        hasher.update(b"aaa-digest\n");
         assert_eq!(
             fold(&[first]).friction.summary,
             Some(Sha256Digest {
-                sha256: hex::encode(hasher.finalize())
+                sha256: files::sha256("aaa-digest\n")
             })
         );
     }
@@ -1704,7 +1589,7 @@ mod tests {
         let statement = a_statement();
         let note = note_text(&statement).expect("a note");
         let (bytes, digest) = split_note(&note).expect("a note splits");
-        assert_eq!(hex::encode(Sha256::digest(bytes.as_bytes())), digest);
+        assert_eq!(files::sha256(bytes.as_bytes()), digest);
         let back: Statement = serde_json::from_str(bytes).expect("a readable statement");
         assert_eq!(back, statement);
     }

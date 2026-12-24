@@ -11,9 +11,9 @@
 //! planter's own global configuration is never mistaken for the repository's.
 
 use std::path::Path;
-use std::process::{Command, Output};
 
 use crate::error::{Error, Result};
+use crate::git;
 use crate::layout;
 
 /// Where git looks for the hooks it runs.
@@ -37,9 +37,9 @@ pub const RECEIPTS_REF: &str = "refs/notes/plotplot/receipts";
 /// met on the first planted repository. Notes travel when asked: [`fetch_receipts`] brings
 /// the ref by name when the remote has it, and a seal pushes it by name.
 ///
-/// The value is the same in every repository, so `root` is read only as the question being
-/// asked: `core.hooksPath` is relative to the working tree git runs the hook in.
-pub fn desired(_root: &Path) -> Vec<(String, String)> {
+/// The value is the same in every repository: `core.hooksPath` is relative to the working
+/// tree git runs the hook in.
+pub fn desired() -> Vec<(String, String)> {
     vec![(HOOKS_PATH_KEY.to_owned(), layout::GITHOOKS_DIR.to_owned())]
 }
 
@@ -54,7 +54,7 @@ pub fn desired(_root: &Path) -> Vec<(String, String)> {
 /// [`Error::Git`] when git cannot be run, when `root` is not a repository, or when git
 /// answers with bytes that are not UTF-8.
 pub fn read(root: &Path) -> Result<Vec<(String, String)>> {
-    let keys: Vec<String> = desired(root).into_iter().map(|(key, _)| key).collect();
+    let keys: Vec<String> = desired().into_iter().map(|(key, _)| key).collect();
     read_keys(root, &keys)
 }
 
@@ -67,20 +67,20 @@ pub fn read_keys(root: &Path, keys: &[String]) -> Result<Vec<(String, String)>> 
     let mut current = Vec::new();
     for key in keys {
         let key = key.as_str();
-        let output = run(root, &["config", "--local", "--get-all", key])?;
+        let output = git::output(root, &["config", "--local", "--get-all", key])?;
         // git answers 1 for a key it does not hold, which is not a failure to read.
         if output.status.code() == Some(1) {
             continue;
         }
         if !output.status.success() {
-            return Err(failed(
+            return Err(git::refused(
                 root,
                 &["config", "--local", "--get-all", key],
                 &output,
             ));
         }
         let values = String::from_utf8(output.stdout).map_err(|_| Error::Git {
-            command: command_line(root, &["config", "--local", "--get-all", key]),
+            command: git::spelled(root, &["config", "--local", "--get-all", key]),
             stderr: "git answered with bytes that are not utf-8".to_owned(),
         })?;
         for value in values.lines() {
@@ -125,10 +125,7 @@ pub fn apply(root: &Path, entries: &[(String, String)]) -> Result<()> {
         } else {
             vec!["config", "--local", key.as_str(), value.as_str()]
         };
-        let output = run(root, &args)?;
-        if !output.status.success() {
-            return Err(failed(root, &args, &output));
-        }
+        git::text(root, &args)?;
     }
     Ok(())
 }
@@ -159,24 +156,20 @@ pub enum Receipts {
 /// [`Error::Git`] when git itself cannot run, or a fetch of a ref the remote just listed
 /// fails.
 pub fn fetch_receipts(root: &Path) -> Result<Receipts> {
-    let remotes = run(root, &["remote"])?;
-    if !remotes.status.success() {
-        return Err(failed(root, &["remote"], &remotes));
-    }
-    if !String::from_utf8_lossy(&remotes.stdout)
+    if !git::text(root, &["remote"])?
         .lines()
         .any(|line| line.trim() == "origin")
     {
         return Ok(Receipts::NoOrigin);
     }
     let listing = ["ls-remote", "--exit-code", "origin", RECEIPTS_REF];
-    let listed = run(root, &listing)?;
+    let listed = git::output(root, &listing)?;
     match listed.status.code() {
         Some(0) => {}
         // `--exit-code`: 2 when the remote answered and has no such ref.
         Some(2) => return Ok(Receipts::NoneOnRemote),
         _ => {
-            let Error::Git { stderr, .. } = failed(root, &listing, &listed) else {
+            let Error::Git { stderr, .. } = git::refused(root, &listing, &listed) else {
                 return Ok(Receipts::Unreachable(
                     "origin could not be asked".to_owned(),
                 ));
@@ -187,10 +180,7 @@ pub fn fetch_receipts(root: &Path) -> Result<Receipts> {
     let before = local_ref(root, RECEIPTS_REF)?;
     let refspec = format!("+{RECEIPTS_REF}:{RECEIPTS_REF}");
     let fetching = ["fetch", "--quiet", "origin", refspec.as_str()];
-    let fetched = run(root, &fetching)?;
-    if !fetched.status.success() {
-        return Err(failed(root, &fetching, &fetched));
-    }
+    git::text(root, &fetching)?;
     let after = local_ref(root, RECEIPTS_REF)?;
     Ok(if before == after {
         Receipts::AlreadyHere
@@ -202,7 +192,7 @@ pub fn fetch_receipts(root: &Path) -> Result<Receipts> {
 /// The commit a local ref points at, or `None` when the ref is not there.
 fn local_ref(root: &Path, reference: &str) -> Result<Option<String>> {
     let args = ["rev-parse", "--verify", "--quiet", reference];
-    let output = run(root, &args)?;
+    let output = git::output(root, &args)?;
     if output.status.success() {
         Ok(Some(
             String::from_utf8_lossy(&output.stdout).trim().to_owned(),
@@ -218,42 +208,6 @@ fn multi_valued(key: &str) -> bool {
     key == FETCH_KEY || key == PUSH_KEY
 }
 
-/// Run git in `root` and hand back what it said, whatever its status.
-fn run(root: &Path, args: &[&str]) -> Result<Output> {
-    Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(args)
-        .output()
-        .map_err(|source| Error::Git {
-            command: command_line(root, args),
-            stderr: source.to_string(),
-        })
-}
-
-/// The error for a git command that ran and refused.
-fn failed(root: &Path, args: &[&str], output: &Output) -> Error {
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let stderr = stderr.trim();
-    let stderr = if stderr.is_empty() {
-        match output.status.code() {
-            Some(code) => format!("git exited {code} and said nothing"),
-            None => "git was killed by a signal".to_owned(),
-        }
-    } else {
-        stderr.split_whitespace().collect::<Vec<_>>().join(" ")
-    };
-    Error::Git {
-        command: command_line(root, args),
-        stderr,
-    }
-}
-
-/// The command as an error should name it.
-fn command_line(root: &Path, args: &[&str]) -> String {
-    format!("git -C {} {}", root.display(), args.join(" "))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -264,7 +218,7 @@ mod tests {
 
     #[test]
     fn the_desired_entries_are_the_hooks_path_and_no_refspec_at_all() {
-        let desired = desired(Path::new("/work/repo"));
+        let desired = desired();
         assert_eq!(desired, vec![entry("core.hooksPath", ".githooks")]);
         assert!(
             desired
@@ -412,7 +366,7 @@ mod tests {
 
     #[test]
     fn the_hooks_path_is_the_directory_the_layout_names() {
-        let hooks_path = desired(Path::new("/work/repo"))
+        let hooks_path = desired()
             .into_iter()
             .find(|(key, _)| key == HOOKS_PATH_KEY)
             .map(|(_, value)| value);
@@ -421,10 +375,14 @@ mod tests {
 
     #[test]
     fn the_desired_entries_do_not_depend_on_which_repository_is_asked() {
-        assert_eq!(
-            desired(Path::new("/work/repo")),
-            desired(Path::new("/elsewhere"))
-        );
+        let held = [(); 2].map(|()| {
+            let repository = tempfile::tempdir().expect("a temp dir");
+            git_ok(repository.path(), &["init", "--quiet"]);
+            apply(repository.path(), &desired()).expect("git takes the entries");
+            read(repository.path()).expect("the entries read back")
+        });
+        assert_eq!(held[0], held[1]);
+        assert_eq!(held[0], desired());
     }
 
     #[test]
@@ -436,19 +394,19 @@ mod tests {
 
     #[test]
     fn everything_is_missing_from_an_empty_configuration() {
-        let desired = desired(Path::new("/work/repo"));
+        let desired = desired();
         assert_eq!(missing(&desired, &[]), desired);
     }
 
     #[test]
     fn nothing_is_missing_once_every_entry_is_held() {
-        let desired = desired(Path::new("/work/repo"));
+        let desired = desired();
         assert!(missing(&desired, &desired).is_empty());
     }
 
     #[test]
     fn a_key_held_with_another_value_is_still_missing() {
-        let desired = desired(Path::new("/work/repo"));
+        let desired = desired();
         let current = vec![
             entry("core.hooksPath", ".git/hooks"),
             entry("remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"),
@@ -458,7 +416,7 @@ mod tests {
 
     #[test]
     fn a_refspec_beside_the_remotes_own_is_not_missing() {
-        let desired = desired(Path::new("/work/repo"));
+        let desired = desired();
         let current = vec![
             entry("remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"),
             entry("core.hooksPath", ".githooks"),
@@ -473,17 +431,6 @@ mod tests {
         assert_eq!(
             missing(&wanted, &current),
             vec![entry("a", "1"), entry("c", "3")]
-        );
-    }
-
-    #[test]
-    fn the_command_line_an_error_names_is_the_one_that_ran() {
-        assert_eq!(
-            command_line(
-                Path::new("/work/repo"),
-                &["config", "--local", "core.hooksPath"]
-            ),
-            "git -C /work/repo config --local core.hooksPath"
         );
     }
 }

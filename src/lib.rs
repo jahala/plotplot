@@ -17,7 +17,9 @@ pub mod deny;
 pub mod doctor;
 pub mod error;
 pub mod fetch;
+pub mod files;
 pub mod friction;
+pub mod git;
 pub mod harness;
 pub mod hook;
 pub mod init;
@@ -27,10 +29,12 @@ pub mod lock;
 pub mod manifest;
 pub mod plant;
 pub mod platform;
+pub mod process;
 pub mod receipt;
 pub mod redact;
 pub mod sarif;
 pub mod shell;
+pub mod table;
 pub mod tool;
 
 /// The stem's own version, the first line of `plotplot version`.

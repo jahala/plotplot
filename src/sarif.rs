@@ -12,7 +12,7 @@ use std::sync::OnceLock;
 
 use serde_json::{Value, json};
 
-use crate::error::{Error, Result};
+use crate::error::{Error, Result, one_line};
 
 /// The official SARIF 2.1.0 schema as OASIS published it, vendored by the contracts and
 /// embedded so the binary carries its own contract.
@@ -203,7 +203,7 @@ fn enforce(gate: &str, value: Value) -> Result<Value> {
         };
         return Err(Error::Sarif {
             gate: gate.to_owned(),
-            problem: crate::manifest::one_line(&format!(
+            problem: one_line(&format!(
                 "the SARIF 2.1.0 schema refused it{where_}: {error}"
             )),
         });

@@ -20,8 +20,10 @@ use std::path::{Path, PathBuf};
 
 use crate::bundle::{self, BundleInput, FileTree};
 use crate::cli::{InitArgs, Profile};
-use crate::error::{Error, Result};
+use crate::error::{Error, Result, one_line};
 use crate::fetch::Https;
+use crate::files;
+use crate::git;
 use crate::harness::Harness;
 use crate::lock::{self, JudgeState, Lock};
 use crate::plant::{garden_block, gitconfig, githooks, gitignore, weeder_toml};
@@ -100,7 +102,7 @@ pub fn detect(root: &Path, search_path: Option<&OsStr>) -> Detected {
     let mut on_path = Vec::new();
     let mut configured = Vec::new();
     for harness in Harness::ALL {
-        if find_on_path(cli_name(harness), search_path).is_some() {
+        if files::find_on_path(cli_name(harness), search_path).is_some() {
             on_path.push(harness);
         }
         if root.join(project_marker(harness)).exists() {
@@ -111,28 +113,6 @@ pub fn detect(root: &Path, search_path: Option<&OsStr>) -> Detected {
         on_path,
         configured,
     }
-}
-
-/// The first directory of `search_path` holding an executable called `name`.
-pub(crate) fn find_on_path(name: &str, search_path: Option<&OsStr>) -> Option<PathBuf> {
-    let search_path = search_path?;
-    std::env::split_paths(search_path)
-        .map(|directory| directory.join(name))
-        .find(|candidate| is_executable(candidate))
-}
-
-#[cfg(unix)]
-fn is_executable(path: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-
-    std::fs::metadata(path)
-        .map(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
-        .unwrap_or(false)
-}
-
-#[cfg(not(unix))]
-fn is_executable(path: &Path) -> bool {
-    path.is_file()
 }
 
 /// The harnesses this run plants.
@@ -215,7 +195,7 @@ pub fn filter_lock(template: &str, template_path: &Path, beds: &[String]) -> Res
 
     let mut table: toml::Table = template
         .parse()
-        .map_err(|error: toml::de::Error| refuse(manifest::one_line(&error.to_string())))?;
+        .map_err(|error: toml::de::Error| refuse(one_line(&error.to_string())))?;
 
     let judges = match table.get("judges") {
         Some(toml::Value::Table(judges)) => judges.clone(),
@@ -232,8 +212,8 @@ pub fn filter_lock(template: &str, template_path: &Path, beds: &[String]) -> Res
     }
     table.insert("judges".to_owned(), toml::Value::Table(kept));
 
-    let text = toml::to_string_pretty(&table)
-        .map_err(|error| refuse(manifest::one_line(&error.to_string())))?;
+    let text =
+        toml::to_string_pretty(&table).map_err(|error| refuse(one_line(&error.to_string())))?;
     lock::parse_lock(&text)?;
     Ok(text)
 }
@@ -422,10 +402,8 @@ jobs:
 /// TOML, or names another package, is simply not the stem's.
 pub fn is_stems_own(root: &Path) -> Result<bool> {
     let path = root.join("Cargo.toml");
-    let text = match std::fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-        Err(source) => return Err(Error::Io { path, source }),
+    let Some(text) = files::read_if_present(&path)? else {
+        return Ok(false);
     };
     let Ok(manifest) = text.parse::<toml::Table>() else {
         return Ok(false);
@@ -474,7 +452,8 @@ pub fn run(
     match plant(root, args, &harnesses, existing) {
         Ok(mut planted) => {
             let stop = if args.github {
-                let gh = find_on_path(platform::GH, search_path).map(|program| GhCli { program });
+                let gh =
+                    files::find_on_path(platform::GH, search_path).map(|program| GhCli { program });
                 github(
                     root,
                     origin_url(root).as_deref(),
@@ -621,13 +600,9 @@ pub fn github(
 /// left alone. Whether the bytes moved.
 fn write_codeowners(root: &Path, owner: &str) -> Result<bool> {
     let path = layout::codeowners(root);
-    let existing = match std::fs::read_to_string(&path) {
-        Ok(existing) => existing,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(source) => return Err(Error::Io { path, source }),
-    };
+    let existing = files::read_if_present(&path)?.unwrap_or_default();
     let planted = platform::codeowners_in(&existing, &platform::codeowners_region(owner))?;
-    write_if_changed(&path, planted.as_bytes())
+    files::write_if_changed(&path, planted.as_bytes())
 }
 
 /// The two ways planting stops, which are two different exit codes.
@@ -726,16 +701,13 @@ fn write_lock(
             ),
         }));
     };
-    let template = std::fs::read_to_string(template_path).map_err(|source| Error::Io {
-        path: template_path.clone(),
-        source,
-    })?;
+    let template = std::fs::read_to_string(template_path).map_err(Error::io(template_path))?;
     let judges = lock::parse_lock_at(template_path, &template)?.judges;
     let beds = chosen_beds(args.profile, args.beds.as_deref(), &judges)?;
     let text = filter_lock(&template, template_path, &beds)?;
 
     let path = layout::garden_lock(root);
-    if write_if_changed(&path, text.as_bytes())? {
+    if files::write_if_changed(&path, text.as_bytes())? {
         planted.changed.push(layout::GARDEN_LOCK.to_owned());
     }
     Ok(lock::parse_lock(&text)?)
@@ -776,12 +748,12 @@ fn write_bundle(
     let bundle = layout::bundle_dir(root, harness);
     for (relative, bytes) in &tree.0 {
         let path = bundle.join(relative);
-        if write_if_changed(&path, bytes)? {
+        if files::write_if_changed(&path, bytes)? {
             planted.changed.push(install::relative(root, &path));
         }
     }
     let placed = bundle.join(bundle::STEM_BINARY);
-    if copy_if_changed(stem, &placed)? {
+    if files::copy_if_changed(stem, &placed)? {
         planted.changed.push(install::relative(root, &placed));
     }
     Ok(())
@@ -792,10 +764,10 @@ fn write_git_hooks(root: &Path, beds: &[crate::bed::Bed], planted: &mut Planted)
     for hook in crate::bed::GitHook::ALL {
         let path = layout::git_hook(root, hook);
         let script = githooks::render(hook, beds);
-        let written = write_if_changed(&path, script.as_bytes())?;
+        let written = files::write_if_changed(&path, script.as_bytes())?;
         // The bit is set every run, not only when the bytes changed: a hook nothing can run
         // is a boundary that silently never fires, and that is worth one syscall.
-        bundle::make_executable(&path)?;
+        files::make_executable(&path)?;
         if written {
             planted.changed.push(install::relative(root, &path));
         }
@@ -805,7 +777,7 @@ fn write_git_hooks(root: &Path, beds: &[crate::bed::Bed], planted: &mut Planted)
 
 /// `core.hooksPath`, and the receipts ref by name when origin has it.
 fn write_git_config(root: &Path, planted: &mut Planted) -> Result<()> {
-    let desired = gitconfig::desired(root);
+    let desired = gitconfig::desired();
     let current = gitconfig::read(root)?;
     let missing = gitconfig::missing(&desired, &current);
     if !missing.is_empty() {
@@ -835,13 +807,9 @@ fn write_git_config(root: &Path, planted: &mut Planted) -> Result<()> {
 /// `weeder.toml`, and every other line of that file left alone.
 fn write_weeder_guardrails(root: &Path, planted: &mut Planted) -> Result<()> {
     let path = root.join(layout::WEEDER_TOML);
-    let existing = match std::fs::read_to_string(&path) {
-        Ok(existing) => existing,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(source) => return Err(Error::Io { path, source }),
-    };
+    let existing = files::read_if_present(&path)?.unwrap_or_default();
     if let Some(text) = weeder_toml::planted(&existing, WORKFLOW)?
-        && write_if_changed(&path, text.as_bytes())?
+        && files::write_if_changed(&path, text.as_bytes())?
     {
         planted.changed.push(layout::WEEDER_TOML.to_owned());
     }
@@ -852,16 +820,12 @@ fn write_weeder_guardrails(root: &Path, planted: &mut Planted) -> Result<()> {
 /// marker left as it is.
 fn write_workflow(root: &Path, own_stem: bool, planted: &mut Planted) -> Result<()> {
     let path = root.join(WORKFLOW);
-    let existing = match std::fs::read_to_string(&path) {
-        Ok(existing) => existing,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(source) => return Err(Error::Io { path, source }),
-    };
+    let existing = files::read_if_present(&path)?.unwrap_or_default();
     let own_steps = existing
         .split_once(WORKFLOW_END)
         .map_or("", |(_, below)| below);
     let text = format!("{}{own_steps}", workflow(own_stem));
-    if write_if_changed(&path, text.as_bytes())? {
+    if files::write_if_changed(&path, text.as_bytes())? {
         planted.changed.push(WORKFLOW.to_owned());
     }
     Ok(())
@@ -870,16 +834,12 @@ fn write_workflow(root: &Path, own_stem: bool, planted: &mut Planted) -> Result<
 /// The stem's region of `.gitignore`, and every other line of that file left alone.
 fn write_gitignore(root: &Path, planted: &mut Planted) -> Result<()> {
     let path = layout::gitignore(root);
-    let existing = match std::fs::read_to_string(&path) {
-        Ok(existing) => existing,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(source) => return Err(Error::Io { path, source }),
-    };
+    let existing = files::read_if_present(&path)?.unwrap_or_default();
     let text = format!(
         "{}\n",
         gitignore::replace_in(&existing)?.trim_end_matches('\n')
     );
-    if write_if_changed(&path, text.as_bytes())? {
+    if files::write_if_changed(&path, text.as_bytes())? {
         planted.changed.push(layout::GITIGNORE.to_owned());
     }
     Ok(())
@@ -893,14 +853,10 @@ fn write_garden_block(
     planted: &mut Planted,
 ) -> Result<()> {
     let path = layout::agents_md(root);
-    let existing = match std::fs::read_to_string(&path) {
-        Ok(existing) => existing,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(source) => return Err(Error::Io { path, source }),
-    };
+    let existing = files::read_if_present(&path)?.unwrap_or_default();
     let block = garden_block::render(&lock.season, beds);
     let planted_text = garden_block::replace_in(&existing, &block)?;
-    if write_if_changed(&path, planted_text.as_bytes())? {
+    if files::write_if_changed(&path, planted_text.as_bytes())? {
         planted.changed.push(layout::AGENTS_MD.to_owned());
     }
     Ok(())
@@ -915,7 +871,7 @@ fn write_own_manifest(root: &Path, planted: &mut Planted) -> Result<()> {
     let name = repository_name(root, origin_url(root).as_deref())?;
     let document = repository_manifest(&name);
     manifest::validate_repository(&document)?;
-    if write_if_changed(&path, document.as_bytes())? {
+    if files::write_if_changed(&path, document.as_bytes())? {
         planted.changed.push(layout::GARDEN_JSON.to_owned());
     }
     Ok(())
@@ -924,22 +880,9 @@ fn write_own_manifest(root: &Path, planted: &mut Planted) -> Result<()> {
 /// The url of `origin`, or `None` when the repository has no such remote. A repository with
 /// no remote is not a failure; it is a repository that has not been pushed anywhere.
 pub(crate) fn origin_url(root: &Path) -> Option<String> {
-    let output = std::process::Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(["remote", "get-url", "origin"])
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let url = String::from_utf8(output.stdout).ok()?;
+    let url = git::text(root, &["remote", "get-url", "origin"]).ok()?;
     let url = url.trim();
-    if url.is_empty() {
-        None
-    } else {
-        Some(url.to_owned())
-    }
+    (!url.is_empty()).then(|| url.to_owned())
 }
 
 /// What `init` says it found before it plants anything.
@@ -960,59 +903,6 @@ fn detection_line(detected: &Detected, harnesses: &[Harness]) -> String {
         names(&detected.configured),
         names(harnesses)
     )
-}
-
-// ------------------------------------------------------------------------- the writes
-
-/// Write `bytes` to `path` when they are not already there, and say whether anything
-/// changed.
-///
-/// This is the whole of idempotence: every file `init` and `install` write goes through it,
-/// so a second run touches nothing and a tree hashed before and after a second run is the
-/// same tree.
-///
-/// # Errors
-///
-/// [`Error::Io`] naming the file or its directory when it cannot be read, created or
-/// written.
-pub(crate) fn write_if_changed(path: &Path, bytes: &[u8]) -> Result<bool> {
-    match std::fs::read(path) {
-        Ok(existing) if existing == bytes => return Ok(false),
-        Ok(_) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(source) => {
-            return Err(Error::Io {
-                path: path.to_path_buf(),
-                source,
-            });
-        }
-    }
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|source| Error::Io {
-            path: parent.to_path_buf(),
-            source,
-        })?;
-    }
-    std::fs::write(path, bytes).map_err(|source| Error::Io {
-        path: path.to_path_buf(),
-        source,
-    })?;
-    Ok(true)
-}
-
-/// Copy `from` to `to` when their bytes differ, and leave `to` runnable either way.
-///
-/// # Errors
-///
-/// [`Error::Io`] naming the file that could not be read, written or made executable.
-pub(crate) fn copy_if_changed(from: &Path, to: &Path) -> Result<bool> {
-    let bytes = std::fs::read(from).map_err(|source| Error::Io {
-        path: from.to_path_buf(),
-        source,
-    })?;
-    let changed = write_if_changed(to, &bytes)?;
-    bundle::make_executable(to)?;
-    Ok(changed)
 }
 
 // ---------------------------------------------------------------------------- tests
@@ -1420,9 +1310,9 @@ sha256 = \"11a1cdbb1f2a4d2ff53f3f0d2ae0ff9d1a2c4f81ec4d5ba9b30f5a4c9e17d2b6\"
     fn writing_the_same_bytes_twice_changes_nothing_the_second_time() {
         let tmp = tempfile::tempdir().expect("a temp directory");
         let path = tmp.path().join("deep/inside/file.txt");
-        assert!(write_if_changed(&path, b"one").expect("a write"));
-        assert!(!write_if_changed(&path, b"one").expect("a write"));
-        assert!(write_if_changed(&path, b"two").expect("a write"));
+        assert!(files::write_if_changed(&path, b"one").expect("a write"));
+        assert!(!files::write_if_changed(&path, b"one").expect("a write"));
+        assert!(files::write_if_changed(&path, b"two").expect("a write"));
         assert_eq!(std::fs::read(&path).expect("the file"), b"two");
     }
 
@@ -1433,7 +1323,7 @@ sha256 = \"11a1cdbb1f2a4d2ff53f3f0d2ae0ff9d1a2c4f81ec4d5ba9b30f5a4c9e17d2b6\"
         std::fs::create_dir_all(&bin).expect("a bin directory");
         let gemini = bin.join("gemini");
         std::fs::write(&gemini, "#!/bin/sh\n").expect("a file");
-        bundle::make_executable(&gemini).expect("the bit");
+        files::make_executable(&gemini).expect("the bit");
         // A file with no executable bit is not a CLI on the path.
         std::fs::write(bin.join("codex"), "#!/bin/sh\n").expect("a file");
 

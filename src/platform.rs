@@ -25,12 +25,12 @@ use std::process::{Command, Stdio};
 
 use serde_json::{Value, json};
 
-pub use crate::doctor::live::Ran;
-use crate::doctor::live::{LiveFinding, Verdict};
+use crate::error::one_line;
 use crate::error::{Error, Result};
 use crate::layout;
-use crate::manifest::one_line;
 use crate::plant::region::{self, Markers};
+pub use crate::process::Ran;
+use crate::table::{LiveFinding, Verdict};
 
 /// The status check the ruleset requires, and the name of the pull request gate's job that
 /// reports it (a contract ruled on 2026-09-10). The ruleset names the check, so a job renamed
@@ -1106,7 +1106,7 @@ pub(crate) mod recorded {
 mod tests {
     use super::recorded::Recorded;
     use super::*;
-    use crate::doctor::live::Verdict;
+    use crate::table::Verdict;
 
     fn repo() -> Repository {
         Repository {
