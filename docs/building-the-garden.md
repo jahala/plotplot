@@ -99,7 +99,7 @@ A change that breaks one of these is wrong even if every test passes.
 - **No stubs, mocks, TODOs, or fallbacks in committed code.** weeder will refuse them; do not
   make it.
 - **Delete with `trash`, never `rm`. Never `git reset`. Never touch the git stash.** Merge your
-  own pull request once every gate is green (the verifier's stamps, the second-provider audit,
+  own pull request once every gate is green (the verifier's stamps, the audit command,
   weeder), with a merge commit so the narrative survives; the umbrella's own pull requests are the
   umbrella agent's to merge. "On green" is a command chain, not a habit: the merge runs only
   after the check watch has succeeded, in the same chain, and a landing script the loops call
@@ -157,8 +157,9 @@ written down once, given to every agent the same way, and made to fail when it s
 
 **How it reaches an agent.** The harness loads the core page by itself, in every session and
 every spawned worker. A tend work order names the three documents and carries the numbered
-invariants and the recipes whose paths the node touches, a few lines, never the documents. The
-auditor is given the same lines and says which the diff keeps and which it breaks.
+invariants and the recipes whose paths the node touches, a few lines, never the documents. No
+model reads the diff against those lines today; one that does follows "What a model's finding is
+worth" in `contracts/delivery.md`.
 
 **How it stays true.** A statement that can be checked names its check, and the check fails
 when the code leaves it. Every path the documents cite resolves, held in CI (F7). A change to

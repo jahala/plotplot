@@ -72,13 +72,27 @@ record of that proof is what the later gates read.
   those words, never as executed. Any difference, or no record, and it executes.
 - **Independence stays where it is cheap.** When the recorded execution took under the
   conductor's threshold (sixty seconds unless the plan says otherwise), the audit executes
-  anyway. A second provider's judgement, whether the evidence proves the claim and the diff is
-  honest, is owed on every node whatever the record says.
+  anyway. The audit is a command whose answer code reads. When a model relays that answer it
+  adds no judgement, and the relay goes in version 1.2 of the plan (jahala/pleach 173).
 - **The land gate** executes when the composed tree differs from the proven tree, and reads the
   record when it is the same tree.
 - **Flaky evidence is hunted on purpose.** A scheduled run re-executes the whole map on the
   default branch and ignores records. A pass record contradicted by an execution under the same
   key is a defect of the evidence, reported on its loop.
+
+## What a model's finding is worth
+
+A conductor may also ask a model to read the change and name faults in it. That opinion is
+evidence for the builder. It is never a gate's answer, because it can be wrong and can change
+from one run to the next.
+
+- A finding stops nothing by itself. It becomes work once a failing test reproduces it. The
+  test then holds the fix, like any other.
+- A finding nobody could reproduce goes to whoever lands the change, marked as not reproduced.
+  It is never dropped in silence, and never counted as a fault.
+- No finding is not a proof. A node passes on its gates alone.
+
+Nothing checks these rules yet: pleach has no such review. Its first test cites this section.
 
 ## What the pin covers
 

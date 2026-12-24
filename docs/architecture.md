@@ -50,7 +50,7 @@ differently. Written 2026-09-24 from the project notes this page replaces.
 - **Every bed keeps its references** (law §3, F7): a core page within 150 lines, an
   architecture and an engineering document, cited paths that resolve. Turned down: one
   growing instruction file, which nobody reads past the first screen.
-- **A proof runs once per tree** and the audit keeps its judgement; a scheduled pass hunts
+- **A proof runs once per tree** and later gates read its record; a scheduled pass hunts
   flaky evidence (issue 121). Turned down: trusting a worker's own run.
 
 ## Boundaries with the beds
