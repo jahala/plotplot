@@ -15,8 +15,11 @@
     "event": {"enum": ["reserve", "settle", "release"]},
     "usd": {"type": "number", "minimum": 0},
     "why": {"enum": ["not-sent", "refused", "reconciled"]},
-    "cap_usd": {"type": "number", "minimum": 0, "description": "on reserve only: the cap the decision compared against; lines written before reserves carried it lack it"}
+    "cap_usd": {"type": "number", "minimum": 0, "description": "on reserve only: the cap the decision compared against; lines written before reserves carried it lack it"},
+    "unpriced": {"const": true, "description": "on settle only: nobody could price the call, so usd repeats the reservation's estimate"}
   },
-  "if": {"properties": {"event": {"const": "reserve"}}},
-  "else": {"not": {"required": ["cap_usd"]}}
+  "allOf": [
+    {"if": {"properties": {"event": {"const": "reserve"}}}, "else": {"not": {"required": ["cap_usd"]}}},
+    {"if": {"properties": {"event": {"const": "settle"}}}, "else": {"not": {"required": ["unpriced"]}}}
+  ]
 }

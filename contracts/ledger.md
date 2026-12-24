@@ -32,6 +32,7 @@ what it is about to spend refuses to spend.
 | `usd` | for `reserve`, the estimate; for `settle`, what the provider charged; for `release`, 0 |
 | `why` | on `release` only: `not-sent` (the call never left), `refused` (the provider refused it without charging), or `reconciled` (a person checked the bill) |
 | `cap_usd` | on `reserve` only: the cap the decision compared against. Reserve lines written before this field existed lack it, and are never rewritten to add it |
+| `unpriced` | on `settle` only, and always `true`: nobody could price the call, so `usd` repeats the estimate |
 
 ## Decisions
 
@@ -58,7 +59,7 @@ month (`cap`), week (`cap-week`), day (`cap-day`). The vector's `pacing` cases h
 | Event | Allowed when | Refused with |
 |---|---|---|
 | `reserve` | the key has no open reservation, and for the month, the week and the day, spent in it plus every open reservation plus this estimate is at most its limit | `unsettled`, `cap`, `cap-week` or `cap-day` |
-| `settle` | the key has an open reservation that this tool made; the charge may exceed the estimate | `no-reservation` or `not-yours` |
+| `settle` | the key has an open reservation that this tool made; the charge may exceed the estimate | `no-reservation`, `not-yours` or, when marked `unpriced`, `unpriced` |
 | `release` | the key has an open reservation that this tool made, or `why` is `reconciled` | `no-reservation` or `not-yours` |
 
 Only the tool that reserved a call knows what became of it, so only that tool may close it. A person who
@@ -72,6 +73,14 @@ with `writes`, and a step with `owner_sets_cap_usd` changes the budget's cap bef
 A reservation that never settles blocks sending the same request again until a person reconciles it,
 because the provider may already have charged it. Only a rate limit (HTTP 429 or 529) or a failure
 before the request left the machine may be retried under the same reservation.
+
+A call that was charged at a price nobody can tell is settled with `"unpriced": true`, never at 0,
+because a 0 would read as a free call and the cap would not count it. Its `usd` must equal the open
+reservation's estimate, so nobody chooses the number, and it counts against every limit like any
+other settle. When that estimate is 0 and the reservation's `cap_usd` is above 0 or missing, the
+settle is refused as `unpriced` and the reservation waits for a person: 0 would be a guess. Whoever
+shows a total says beside it how many of its calls are unpriced. The vector's `unpriced` cases hold
+this.
 
 A budget with a cap of 0 charges nothing. When a call was estimated at 0 under such a cap and reports
 no cost, its client settles it at 0, so nothing waits for a person. The cap that counts is the one in
