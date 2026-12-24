@@ -1,5 +1,5 @@
 /* plotplot design tokens, generated from .brand/*.md (canonical).
-   Regenerate via: bash petals/scripts/export-tokens.sh
+   Regenerate via: petals tokens
    Import this file and reference the variables; never hard-code brand values. */
 
 :root {
@@ -60,6 +60,24 @@
   --pp-font-body: 'Hanken Grotesk', system-ui, sans-serif;
   --pp-font-interface: 'Hanken Grotesk', system-ui, sans-serif;
   --pp-font-code: 'JetBrains Mono', monospace;
+  --pp-text-h1: clamp(3.4rem, 6vw, 4.6rem);
+  --pp-text-h2: 2.4rem;
+  --pp-text-h3: 1.6rem;
+  --pp-text-h4: 1.25rem;
+  --pp-text-lead: 1.3rem;
+  --pp-text-body: 1.0625rem;
+  --pp-text-small: 0.9375rem;
+  --pp-text-stat: 3.75rem;
+  --pp-text-code: 0.95rem;
+  --pp-leading-h1: 1.04;
+  --pp-leading-h2: 1.12;
+  --pp-leading-h3: 1.2;
+  --pp-leading-h4: 1.3;
+  --pp-leading-lead: 1.5;
+  --pp-leading-body: 1.65;
+  --pp-leading-small: 1.5;
+  --pp-leading-stat: 1.0;
+  --pp-leading-code: 1.6;
 
   /* space */
   --pp-space-4xs: 4px;
@@ -76,6 +94,8 @@
   /* layout */
   --pp-container-max: 1200px;
   --pp-gutter: 32px;
+  --pp-breakpoint-stack: 880px;
+  --pp-breakpoint-dense: 520px;
 
   /* radius */
   --pp-radius-tail: 2px;
