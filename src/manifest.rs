@@ -47,7 +47,10 @@ pub struct Manifest {
     pub faces: Faces,
     #[serde(default)]
     pub check: Option<String>,
-    pub metric: String,
+    /// Present when the bed is an experiment that a measure can end. A tool in daily use has
+    /// none, and nothing here asks after it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metric: Option<String>,
     pub context: Context,
     pub coverage: Coverage,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -622,7 +625,7 @@ mod tests {
             );
             assert!(!bed.version.is_empty(), "{name}");
         }
-        assert_eq!(seen, 8, "the eight beds with a manifest fixture");
+        assert_eq!(seen, 9, "the eight beds, and the one that names no metric");
     }
 
     #[test]
@@ -655,7 +658,7 @@ mod tests {
             assert!(!problem.is_empty(), "{name}");
             assert!(!problem.contains('\n'), "{name}: {problem}");
         }
-        assert_eq!(seen, 6, "the six invalid manifest fixtures");
+        assert_eq!(seen, 5, "the five invalid manifest fixtures");
     }
 
     #[test]
@@ -977,13 +980,24 @@ mod tests {
     }
 
     #[test]
+    fn a_bed_that_names_no_metric_is_a_bed_like_any_other() {
+        let named = parse_manifest(&fixture("weeder.garden.json")).expect("a manifest");
+        assert!(named.metric.is_some());
+        let silent = parse_manifest(&fixture("no-metric.garden.json")).expect("a manifest");
+        assert_eq!(silent.metric, None);
+        assert_eq!(to_bed(&silent).expect("a bed").name, "no-metric");
+        let written = serde_json::to_value(&silent).expect("json");
+        assert!(written.get("metric").is_none(), "absent stays absent");
+    }
+
+    #[test]
     fn load_beds_names_the_bed_whose_manifest_is_broken() {
         let root = tempfile::tempdir().expect("a temp root");
         let dir = crate::layout::bed_dir(root.path(), "weeder");
         std::fs::create_dir_all(&dir).expect("the bed directory");
         std::fs::write(
             dir.join("garden.json"),
-            fixture("invalid-no-metric.garden.json"),
+            fixture("invalid-undeclared-context.garden.json"),
         )
         .expect("the cached manifest");
         match load_beds(root.path()) {
