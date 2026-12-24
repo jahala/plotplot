@@ -8,8 +8,11 @@
 
 use serde_json::{Value, json};
 
-use super::{Gh, LiveFinding, Repository, Unapplied, Verdict, answer, call_line, finding, reason};
-use crate::init::WORKFLOW;
+use super::gh::{Gh, call_line};
+use super::readback::finding;
+use super::{Repository, Unapplied, answer, reason};
+use crate::layout::WORKFLOW;
+use crate::table::{LiveFinding, Verdict};
 
 /// The name the stem's policy carries on the platform.
 pub const POLICY_NAME: &str = "plotplot: the gate may judge pull requests";
@@ -183,9 +186,9 @@ pub fn policy_line(gh: &dyn Gh, repository: &Repository) -> LiveFinding {
 
 #[cfg(test)]
 mod tests {
-    use super::super::recorded::Recorded;
-    use super::super::{Ran, Repository};
     use super::*;
+    use crate::platform::gh::recorded::Recorded;
+    use crate::process::Ran;
 
     const POLICIES: &str = "repos/example-owner/example-repo/actions/policies";
     const LISTED: &str = "repos/example-owner/example-repo/actions/policies?per_page=100";

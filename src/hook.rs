@@ -24,8 +24,9 @@ use std::time::{Duration, Instant};
 use crate::bed::Bed;
 use crate::checkout::Checkout;
 use crate::cli::HookArgs;
+use crate::clock::SystemClock;
 use crate::deny;
-use crate::friction::{self, SystemClock};
+use crate::friction;
 use crate::harness::{Answer, Harness, Payload, exit_code, parse_payload, render_answer};
 use crate::layout;
 use crate::manifest;
@@ -206,7 +207,7 @@ fn trail(
     let mut say = |line: String| stderr.push_str(&format!("{line}\n"));
 
     if event == payload.harness.session_end_event() {
-        if let Err(error) = receipt::draft(root, payload) {
+        if let Err(error) = receipt::drafting::draft(root, payload) {
             say(error.to_string());
         }
     }

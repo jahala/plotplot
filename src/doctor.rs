@@ -130,7 +130,10 @@ pub struct Modes<'a> {
     /// The platform read-back: the `gh` to ask and the repository to ask about, or why there
     /// is neither.
     pub platform: Option<
-        std::result::Result<(&'a dyn platform::Gh, platform::Repository), platform::Unreachable>,
+        std::result::Result<
+            (&'a dyn platform::gh::Gh, platform::Repository),
+            platform::Unreachable,
+        >,
     >,
     /// Live mode: the harnesses to drive, how long each worker has, and the driver.
     pub live: Option<Live<'a>>,
@@ -158,12 +161,12 @@ pub fn run_face(
 ) -> i32 {
     let gh = face
         .platform
-        .then(|| files::find_on_path(platform::GH, search_path))
+        .then(|| files::find_on_path(platform::gh::GH, search_path))
         .flatten()
-        .map(|program| platform::GhCli { program });
+        .map(|program| platform::gh::GhCli { program });
     let platform = face.platform.then(|| {
         platform::reach(
-            gh.as_ref().map(|gh| gh as &dyn platform::Gh),
+            gh.as_ref().map(|gh| gh as &dyn platform::gh::Gh),
             init::origin_url(root).as_deref(),
         )
     });
@@ -201,8 +204,8 @@ pub fn run_modes(
 
     if let Some(reach) = &modes.platform {
         let findings = match reach {
-            Ok((gh, repository)) => platform::read(*gh, repository),
-            Err(why) => platform::unavailable(why.to_string()),
+            Ok((gh, repository)) => platform::readback::read(*gh, repository),
+            Err(why) => platform::readback::unavailable(why.to_string()),
         };
         if let Err(error) = write!(stdout, "\n{}", table::render(&findings)) {
             let _ = writeln!(stderr, "stdout: {error}");
@@ -562,7 +565,7 @@ fn judges(root: &Path, lock: &Lock) -> Result<Finding> {
     let mut checked = Vec::new();
     for (name, judge) in &lock.judges {
         checked.push(format!("{name} {}", judge.version));
-        if let Some(differs) = lock::pinned_as(root, name, judge, lock::platform())? {
+        if let Some(differs) = lock::judges::pinned_as(root, name, judge, lock::platform())? {
             problems.push(format!("{name}: {differs}"));
         }
     }
@@ -883,7 +886,7 @@ mod tests {
 
     #[test]
     fn the_platform_table_reads_back_even_where_nothing_is_planted_yet() {
-        let gh = platform::recorded::Recorded::default()
+        let gh = platform::gh::recorded::Recorded::default()
             .answer(
                 "GET",
                 "repos/example-owner/example-repo",
@@ -898,14 +901,14 @@ mod tests {
             )
             .raw_answer(
                 "repos/example-owner/example-repo/contents/.github/workflows/plotplot-check.yml?ref=main",
-                &init::workflow(false),
+                &init::gate::workflow(false),
             );
         let repository = platform::Repository {
             owner: "example-owner".to_owned(),
             name: "example-repo".to_owned(),
         };
         let modes = Modes {
-            platform: Some(Ok((&gh as &dyn platform::Gh, repository))),
+            platform: Some(Ok((&gh as &dyn platform::gh::Gh, repository))),
             live: None,
         };
         let (code, stdout, _) = modes_on_unplanted(&modes);

@@ -268,7 +268,7 @@ fn unpinned(root: &Path, gate: &Gate, range: &Range) -> Option<String> {
             range.base, gate.bed
         ));
     };
-    let differs = match lock::pinned_as(root, &gate.bed, judge, lock::platform()) {
+    let differs = match lock::judges::pinned_as(root, &gate.bed, judge, lock::platform()) {
         Ok(None) => return None,
         Ok(Some(differs)) => differs,
         Err(error) => error.to_string(),

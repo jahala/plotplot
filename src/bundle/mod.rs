@@ -1,7 +1,7 @@
 //! The three vendor bundles, generated from one input.
 //!
 //! One garden, three dialects. [`generate`] is pure: beds and skill files in, a
-//! [`FileTree`] out, the same bytes every time. [`write`] is the edge that puts that tree on
+//! [`FileTree`] out, the same bytes every time. [`write()`] is the edge that puts that tree on
 //! disk, and [`diff`] reads a directory back and says how it differs, which is how `doctor`
 //! knows a bundle is still the one the stem would generate today.
 //!
