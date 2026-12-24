@@ -184,6 +184,56 @@
         "description": "one count of one kind of post"
       }
     },
+    "counts": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "description": "where the source states its own counts of what people said, as facts, so a caller can compare what was kept with what the source says there was; left out, the adapter reads no count the source states",
+      "properties": {
+        "openings": {
+          "type": "object",
+          "required": [
+            "pointer",
+            "says"
+          ],
+          "additionalProperties": false,
+          "description": "the source's own count of the openings (threads, issues, questions, stories) one listing or search holds, read from each listing or search answer the adapter fetched",
+          "properties": {
+            "pointer": {
+              "type": "string",
+              "pattern": "^(/([^~/]|~[01])*)+$",
+              "description": "a JSON Pointer (RFC 6901) into the listing or search answer, such as /nbHits or /total_count"
+            },
+            "says": {
+              "type": "string",
+              "minLength": 1,
+              "description": "what the number counts, in words"
+            }
+          }
+        },
+        "replies": {
+          "type": "object",
+          "required": [
+            "signal",
+            "says"
+          ],
+          "additionalProperties": false,
+          "description": "the source's own count of the replies under one opening, as the adapter writes it among the opening post's signals",
+          "properties": {
+            "signal": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the key in an opening post's signals that holds the count, the source's own field name, such as num_comments"
+            },
+            "says": {
+              "type": "string",
+              "minLength": 1,
+              "description": "what the number counts, in words"
+            }
+          }
+        }
+      }
+    },
     "terms": {
       "type": "object",
       "required": [

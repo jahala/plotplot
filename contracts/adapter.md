@@ -2,7 +2,7 @@
 
 The contract every mull adapter's manifest follows. mull owns its content. It sits beside the record contracts: a record says what one person said, what a page showed or what a number was, and the manifest says where it was read, how, and under what terms. mull reads the manifest before it runs the adapter (`contracts/protocol.md`), and readers use it to decide which records may count: glean scores a need only on sources that reach its people, and reports an audience no source reaches as a gap.
 
-Schema: `contracts/adapter.schema.json`. Fixtures: `contracts/fixtures/adapter/`, a stream adapter (`valid.json`), a generic forum adapter (`valid-forum.json`), a probe with a categorical metric (`valid-categories.json`) the same probe reading pages under one posture (`valid-reads-pages.json`), a discover adapter that names the adapter it feeds (`valid-feeds.json`), and the same adapter naming the forum software it reads (`valid-engine.json`). Test: `test/contracts.test.ts`.
+Schema: `contracts/adapter.schema.json`. Fixtures: `contracts/fixtures/adapter/`, a stream adapter (`valid.json`), a generic forum adapter (`valid-forum.json`), a probe with a categorical metric (`valid-categories.json`), the same probe reading pages under one posture (`valid-reads-pages.json`), a discover adapter that names the adapter it feeds (`valid-feeds.json`), the same adapter naming the forum software it reads (`valid-engine.json`), and the stream adapter stating the source's posting rules (`valid-posting.json`), its volume (`valid-volume.json`) and where the source states its counts (`valid-counts.json`). Tests: `contracts/test/adapter.test.sh` here, and `test/contracts.test.ts` in mull, which pins these fixtures.
 
 ## The shape
 
@@ -26,6 +26,8 @@ One JSON object per adapter, kept beside the adapter's program.
 | `identity_space` | for expand and stream | where an author's handle names one person: the platform's account space as its host name, such as `github.com` for every GitHub repository, or `channel` when each channel has its own people; mull hashes authors over it |
 | `audiences` | yes | the groups of people the source reaches, in words a compass would use |
 | `carries` | yes | the kinds of signal the source carries (below) |
+| `volume` | no | the source's recent volume, last measured (below) |
+| `counts` | no | where the source states its own counts of openings and replies (below) |
 | `terms` | yes | the source's terms as read, and the adapter's verdict (below) |
 | `terms_per_site` | no | true when each configured site has its own terms, which its capture plan entry then carries |
 | `reads_pages` | yes | true when the adapter reads a site's own pages, as a visitor's browser would, false when it reads an interface made for programs. Every manifest states it, so a page reader cannot go without robots.txt by leaving it out. A fact about the adapter, not a policy: mull asks the site's robots.txt before the adapter's first fetch there whenever `reads_pages` or `terms_per_site` holds |
@@ -49,6 +51,16 @@ One adapter has one kind. A source read two ways gets two adapters.
 ### Volume
 
 `volume` (optional) is the source's recent volume, last measured, as facts: one entry for each kind of post counted, since a source such as Hacker News has stories and comments at different rates. A place where people no longer post can still answer every search, so a caller looking for where people ask now needs to see that before relying on it. In each entry, `measured_on` is the day it was measured. `what` says in words what was counted, such as "questions asked on stackoverflow.com". `per_days` is the span counted over, and `count` is how many fell in it. `how` says where the number came from: an API's total for a date range, or a page. Left out, the volume has not been measured. A generic adapter's places carry theirs in each capture plan entry, in the same shape (`contracts/capture-plan.md`). A run's own count of the posts it stored, by age, is the reader's to report, beside its records.
+
+### Counts
+
+`counts` (optional) says where the source states its own count of what people said, so a caller can set what was kept beside what the source says there was, from kept answers alone. An opening is a post that starts a thread: a story, an issue, a question. A reply is a post under one.
+
+- `openings`: `pointer` is a JSON Pointer (RFC 6901) into each listing or search answer the adapter fetched, such as `/nbHits` or `/total_count`. The number there is the source's count for the whole listing or search the answer belongs to, so every page of one search states the same number.
+- `replies`: `signal` names the key among an opening post's `signals` that holds the source's count of replies under it, such as `num_comments`. The adapter writes that number with the post, under the source's own field name (`contracts/raw-item.md`). It is a signal and not a pointer because one listing answer holds many openings, and only the adapter knows which entry is which post.
+- `says` in each: what the number counts, in words.
+
+The counts are facts about the source at the moment of the read. A reply said after the read, or a post the source deleted, makes kept and stated differ without any fault in the read; the caller that compares them sorts that out. Left out, the adapter reads no count the source states.
 
 ### Terms
 
