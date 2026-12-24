@@ -36,6 +36,16 @@ if ! node_modules/.bin/ajv compile -s "$schema" --spec=draft2020 -c ajv-formats 
 fi
 assert 0 "$schema itself compiles as a JSON Schema draft 2020-12 document"
 
+# A plan entry repeats two shapes of the manifest's: a site's terms, and a place's posting rules, which
+# the entry holds beside its terms. Each schema carries its own copy, so a tool that reads one needs no
+# other file. This keeps the copies the same; their descriptions may differ.
+jq -e -n --slurpfile a "$schema" --slurpfile p contracts/capture-plan.schema.json '
+  def shape: walk(if type == "object" and (.description | type) == "string" then del(.description) else . end);
+  $a[0].properties.terms as $terms | $p[0].properties.sources.items.properties as $entry
+  | ($terms | del(.properties.posting) | shape) == ($entry.terms | shape)
+    and ($terms.properties.posting | shape) == ($entry.posting | shape)' >/dev/null
+assert $? "a plan entry's terms and posting have the manifest's shapes"
+
 positives=0
 for file in "$fixdir"/valid*.json; do
   positives=$((positives + 1))

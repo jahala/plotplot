@@ -897,5 +897,195 @@
     "expect": "refuse:cap-day"
    }
   ]
+ },
+ "free_release": {
+  "note": "A release with why free is a client's own word that nothing can have been charged, so it holds only for a reservation the ledger shows was made under a cap of 0. Any other is refused with not-free, and stays open. Each case writes its lines, sets the limits and decides its event, as across_months does.",
+  "cases": [
+   {
+    "because": "a call on a budget that charges nothing dropped its connection: its client releases it itself",
+    "cap_usd": 0.0,
+    "day_usd": 0.0,
+    "week_usd": 0.0,
+    "lines": [
+     {
+      "at": "2026-10-15T09:00:00.000Z",
+      "budget": "judge",
+      "period": "2026-10",
+      "tool": "a",
+      "key": "f01339933087b57ff75651526ddb4cf217dd56bd45039411bb8447bc3407d479",
+      "event": "reserve",
+      "usd": 0.0,
+      "cap_usd": 0.0
+     }
+    ],
+    "event": {
+     "at": "2026-10-15T09:01:00.000Z",
+     "tool": "a",
+     "event": "release",
+     "key": "f01339933087b57ff75651526ddb4cf217dd56bd45039411bb8447bc3407d479",
+     "usd": 0.0,
+     "why": "free"
+    },
+    "expect": "allow"
+   },
+   {
+    "because": "released as free, the same request may be sent again",
+    "cap_usd": 0.0,
+    "day_usd": 0.0,
+    "week_usd": 0.0,
+    "lines": [
+     {
+      "at": "2026-10-15T09:00:00.000Z",
+      "budget": "judge",
+      "period": "2026-10",
+      "tool": "a",
+      "key": "f01339933087b57ff75651526ddb4cf217dd56bd45039411bb8447bc3407d479",
+      "event": "reserve",
+      "usd": 0.0,
+      "cap_usd": 0.0
+     },
+     {
+      "at": "2026-10-15T09:01:00.000Z",
+      "budget": "judge",
+      "period": "2026-10",
+      "tool": "a",
+      "key": "f01339933087b57ff75651526ddb4cf217dd56bd45039411bb8447bc3407d479",
+      "event": "release",
+      "usd": 0.0,
+      "why": "free"
+     }
+    ],
+    "event": {
+     "at": "2026-10-15T09:02:00.000Z",
+     "tool": "a",
+     "event": "reserve",
+     "key": "f01339933087b57ff75651526ddb4cf217dd56bd45039411bb8447bc3407d479",
+     "usd": 0.0
+    },
+    "expect": "allow"
+   },
+   {
+    "because": "without the release it is still never sent again, on a free budget too",
+    "cap_usd": 0.0,
+    "day_usd": 0.0,
+    "week_usd": 0.0,
+    "lines": [
+     {
+      "at": "2026-10-15T09:00:00.000Z",
+      "budget": "judge",
+      "period": "2026-10",
+      "tool": "a",
+      "key": "f01339933087b57ff75651526ddb4cf217dd56bd45039411bb8447bc3407d479",
+      "event": "reserve",
+      "usd": 0.0,
+      "cap_usd": 0.0
+     }
+    ],
+    "event": {
+     "at": "2026-10-15T09:01:00.000Z",
+     "tool": "a",
+     "event": "reserve",
+     "key": "f01339933087b57ff75651526ddb4cf217dd56bd45039411bb8447bc3407d479",
+     "usd": 0.0
+    },
+    "expect": "refuse:unsettled"
+   },
+   {
+    "because": "a budget that charges money has no free release: the call may have been charged",
+    "cap_usd": 1.0,
+    "day_usd": 10.0,
+    "week_usd": 10.0,
+    "lines": [
+     {
+      "at": "2026-10-15T09:00:00.000Z",
+      "budget": "judge",
+      "period": "2026-10",
+      "tool": "a",
+      "key": "f01339933087b57ff75651526ddb4cf217dd56bd45039411bb8447bc3407d479",
+      "event": "reserve",
+      "usd": 0.1,
+      "cap_usd": 1.0
+     }
+    ],
+    "event": {
+     "at": "2026-10-15T09:01:00.000Z",
+     "tool": "a",
+     "event": "release",
+     "key": "f01339933087b57ff75651526ddb4cf217dd56bd45039411bb8447bc3407d479",
+     "usd": 0.0,
+     "why": "free"
+    },
+    "expect": "refuse:not-free"
+   },
+   {
+    "because": "the cap is the one the reservation was made under, so lowering a cap to 0 later frees nothing",
+    "cap_usd": 0.0,
+    "day_usd": 0.0,
+    "week_usd": 0.0,
+    "lines": [
+     {
+      "at": "2026-10-15T09:00:00.000Z",
+      "budget": "judge",
+      "period": "2026-10",
+      "tool": "a",
+      "key": "f01339933087b57ff75651526ddb4cf217dd56bd45039411bb8447bc3407d479",
+      "event": "reserve",
+      "usd": 0.1,
+      "cap_usd": 1.0
+     }
+    ],
+    "event": {
+     "at": "2026-10-15T09:01:00.000Z",
+     "tool": "a",
+     "event": "release",
+     "key": "f01339933087b57ff75651526ddb4cf217dd56bd45039411bb8447bc3407d479",
+     "usd": 0.0,
+     "why": "free"
+    },
+    "expect": "refuse:not-free"
+   },
+   {
+    "because": "a reservation written before lines carried a cap cannot show it was free",
+    "cap_usd": 0.0,
+    "day_usd": 0.0,
+    "week_usd": 0.0,
+    "lines": [
+     {
+      "at": "2026-10-15T09:00:00.000Z",
+      "budget": "judge",
+      "period": "2026-10",
+      "tool": "a",
+      "key": "f01339933087b57ff75651526ddb4cf217dd56bd45039411bb8447bc3407d479",
+      "event": "reserve",
+      "usd": 0.0
+     }
+    ],
+    "event": {
+     "at": "2026-10-15T09:01:00.000Z",
+     "tool": "a",
+     "event": "release",
+     "key": "f01339933087b57ff75651526ddb4cf217dd56bd45039411bb8447bc3407d479",
+     "usd": 0.0,
+     "why": "free"
+    },
+    "expect": "refuse:not-free"
+   },
+   {
+    "because": "there is nothing to release when the key has no open reservation",
+    "cap_usd": 0.0,
+    "day_usd": 0.0,
+    "week_usd": 0.0,
+    "lines": [],
+    "event": {
+     "at": "2026-10-15T09:01:00.000Z",
+     "tool": "a",
+     "event": "release",
+     "key": "f01339933087b57ff75651526ddb4cf217dd56bd45039411bb8447bc3407d479",
+     "usd": 0.0,
+     "why": "free"
+    },
+    "expect": "refuse:no-reservation"
+   }
+  ]
  }
 }
