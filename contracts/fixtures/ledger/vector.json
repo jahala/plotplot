@@ -967,5 +967,223 @@
     "expect": "refuse:cap-day"
    }
   ]
+ },
+ "unpriced": {
+  "what": "a call whose cost nobody can price is settled at its own estimate and marked, never at 0",
+  "cases": [
+   {
+    "because": "the provider reported no cost, so the call is counted at what was reserved for it",
+    "cap_usd": 1.0,
+    "day_usd": 10.0,
+    "week_usd": 10.0,
+    "lines": [
+     {
+      "at": "2026-10-15T09:00:00.000Z",
+      "budget": "judge",
+      "period": "2026-10",
+      "tool": "a",
+      "key": "f031ffd3719ca4bf2a40a8fcecd4cf3d44699cee9f87109cbeaf042777d32a42",
+      "event": "reserve",
+      "usd": 0.2,
+      "cap_usd": 1.0
+     }
+    ],
+    "event": {
+     "at": "2026-10-15T09:05:00.000Z",
+     "tool": "a",
+     "key": "f031ffd3719ca4bf2a40a8fcecd4cf3d44699cee9f87109cbeaf042777d32a42",
+     "event": "settle",
+     "usd": 0.2,
+     "unpriced": true
+    },
+    "expect": "allow"
+   },
+   {
+    "because": "an unpriced settle names no amount of its own: it repeats the estimate",
+    "cap_usd": 1.0,
+    "day_usd": 10.0,
+    "week_usd": 10.0,
+    "lines": [
+     {
+      "at": "2026-10-15T09:00:00.000Z",
+      "budget": "judge",
+      "period": "2026-10",
+      "tool": "a",
+      "key": "f031ffd3719ca4bf2a40a8fcecd4cf3d44699cee9f87109cbeaf042777d32a42",
+      "event": "reserve",
+      "usd": 0.2,
+      "cap_usd": 1.0
+     }
+    ],
+    "event": {
+     "at": "2026-10-15T09:05:00.000Z",
+     "tool": "a",
+     "key": "f031ffd3719ca4bf2a40a8fcecd4cf3d44699cee9f87109cbeaf042777d32a42",
+     "event": "settle",
+     "usd": 0.0,
+     "unpriced": true
+    },
+    "expect": "refuse:unpriced"
+   },
+   {
+    "because": "the estimate was 0 under a cap that charges, so 0 would be a guess; the reservation waits for a person",
+    "cap_usd": 1.0,
+    "day_usd": 10.0,
+    "week_usd": 10.0,
+    "lines": [
+     {
+      "at": "2026-10-15T09:00:00.000Z",
+      "budget": "judge",
+      "period": "2026-10",
+      "tool": "a",
+      "key": "904602eaa89c7abbb50fd4168486d8741e54fcb3f39d785af330e22b3c6c4e0c",
+      "event": "reserve",
+      "usd": 0.0,
+      "cap_usd": 1.0
+     }
+    ],
+    "event": {
+     "at": "2026-10-15T09:05:00.000Z",
+     "tool": "a",
+     "key": "904602eaa89c7abbb50fd4168486d8741e54fcb3f39d785af330e22b3c6c4e0c",
+     "event": "settle",
+     "usd": 0.0,
+     "unpriced": true
+    },
+    "expect": "refuse:unpriced"
+   },
+   {
+    "because": "a reserve line from before caps were recorded counts as made under a cap that charges",
+    "cap_usd": 1.0,
+    "day_usd": 10.0,
+    "week_usd": 10.0,
+    "lines": [
+     {
+      "at": "2026-10-15T09:00:00.000Z",
+      "budget": "judge",
+      "period": "2026-10",
+      "tool": "a",
+      "key": "904602eaa89c7abbb50fd4168486d8741e54fcb3f39d785af330e22b3c6c4e0c",
+      "event": "reserve",
+      "usd": 0.0
+     }
+    ],
+    "event": {
+     "at": "2026-10-15T09:05:00.000Z",
+     "tool": "a",
+     "key": "904602eaa89c7abbb50fd4168486d8741e54fcb3f39d785af330e22b3c6c4e0c",
+     "event": "settle",
+     "usd": 0.0,
+     "unpriced": true
+    },
+    "expect": "refuse:unpriced"
+   },
+   {
+    "because": "the budget charges nothing, so 0 is the price",
+    "cap_usd": 0.0,
+    "day_usd": 10.0,
+    "week_usd": 10.0,
+    "lines": [
+     {
+      "at": "2026-10-15T09:00:00.000Z",
+      "budget": "judge",
+      "period": "2026-10",
+      "tool": "a",
+      "key": "904602eaa89c7abbb50fd4168486d8741e54fcb3f39d785af330e22b3c6c4e0c",
+      "event": "reserve",
+      "usd": 0.0,
+      "cap_usd": 0.0
+     }
+    ],
+    "event": {
+     "at": "2026-10-15T09:05:00.000Z",
+     "tool": "a",
+     "key": "904602eaa89c7abbb50fd4168486d8741e54fcb3f39d785af330e22b3c6c4e0c",
+     "event": "settle",
+     "usd": 0.0,
+     "unpriced": true
+    },
+    "expect": "allow"
+   },
+   {
+    "because": "who may close a call is decided first",
+    "cap_usd": 1.0,
+    "day_usd": 10.0,
+    "week_usd": 10.0,
+    "lines": [
+     {
+      "at": "2026-10-15T09:00:00.000Z",
+      "budget": "judge",
+      "period": "2026-10",
+      "tool": "a",
+      "key": "f031ffd3719ca4bf2a40a8fcecd4cf3d44699cee9f87109cbeaf042777d32a42",
+      "event": "reserve",
+      "usd": 0.2,
+      "cap_usd": 1.0
+     }
+    ],
+    "event": {
+     "at": "2026-10-15T09:05:00.000Z",
+     "tool": "b",
+     "key": "f031ffd3719ca4bf2a40a8fcecd4cf3d44699cee9f87109cbeaf042777d32a42",
+     "event": "settle",
+     "usd": 0.0,
+     "unpriced": true
+    },
+    "expect": "refuse:not-yours"
+   },
+   {
+    "because": "nothing is open to settle",
+    "cap_usd": 1.0,
+    "day_usd": 10.0,
+    "week_usd": 10.0,
+    "lines": [],
+    "event": {
+     "at": "2026-10-15T09:05:00.000Z",
+     "tool": "a",
+     "key": "f031ffd3719ca4bf2a40a8fcecd4cf3d44699cee9f87109cbeaf042777d32a42",
+     "event": "settle",
+     "usd": 0.2,
+     "unpriced": true
+    },
+    "expect": "refuse:no-reservation"
+   },
+   {
+    "because": "an unpriced settle counts against the cap like any other: 0.9 + 0.2 passes 1.00",
+    "cap_usd": 1.0,
+    "day_usd": 10.0,
+    "week_usd": 10.0,
+    "lines": [
+     {
+      "at": "2026-10-15T09:00:00.000Z",
+      "budget": "judge",
+      "period": "2026-10",
+      "tool": "a",
+      "key": "f031ffd3719ca4bf2a40a8fcecd4cf3d44699cee9f87109cbeaf042777d32a42",
+      "event": "reserve",
+      "usd": 0.9,
+      "cap_usd": 1.0
+     },
+     {
+      "at": "2026-10-15T09:01:00.000Z",
+      "budget": "judge",
+      "period": "2026-10",
+      "tool": "a",
+      "key": "f031ffd3719ca4bf2a40a8fcecd4cf3d44699cee9f87109cbeaf042777d32a42",
+      "event": "settle",
+      "usd": 0.9,
+      "unpriced": true
+     }
+    ],
+    "event": {
+     "at": "2026-10-15T09:05:00.000Z",
+     "tool": "b",
+     "key": "f785f2581f6808c1cd8e8afab613819299094848ff22e2fdbbf5212c48bac5d5",
+     "event": "reserve",
+     "usd": 0.2
+    },
+    "expect": "refuse:cap"
+   }
+  ]
  }
 }
