@@ -41,7 +41,7 @@ function assetName(target) {
 
 /** Where the release keeps that asset at a version. */
 function assetUrl(version, target) {
-  return `${REPOSITORY}/releases/download/v${version}/${assetName(target)}`;
+  return `${REPOSITORY}/releases/download/plotplot-v${version}/${assetName(target)}`;
 }
 
 /** The executable's name on a platform. */

@@ -1,13 +1,14 @@
 name: release
 
-# A tag v<version>, pushed by the owner, builds the stem for five platforms, attaches each
-# build and SHA256SUMS to the GitHub release, and publishes the npm package carrying those
-# digests, so `npm install -g plotplot` needs no Rust. A pull request that touches this file
-# or npm/ runs the same five builds and the package's tests and publishes nothing, so a
-# platform that no longer builds shows before a tag does.
+# A tag plotplot-v<version>, pushed by the owner, builds the stem for five platforms,
+# attaches each build and SHA256SUMS to the GitHub release, and publishes the npm package
+# carrying those digests, so `npm install -g plotplot` needs no Rust. A plain v<version> tag
+# is the brand's and the contracts', and starts nothing here. A pull request that touches
+# this file or npm/ runs the same five builds and the package's tests and publishes nothing,
+# so a platform that no longer builds shows before a tag does.
 on:
   push:
-    tags: ["v*"]
+    tags: ["plotplot-v*"]
   pull_request:
     paths:
       - .github/workflows/release.yml
@@ -41,8 +42,8 @@ jobs:
             echo "::error::Cargo.toml says '$crate' and npm/package.json says '$package'"
             exit 1
           fi
-          if [ "$REF_TYPE" = tag ] && [ "$REF_NAME" != "v$crate" ]; then
-            echo "::error::the tag is $REF_NAME and the version is $crate"
+          if [ "$REF_TYPE" = tag ] && [ "$REF_NAME" != "plotplot-v$crate" ]; then
+            echo "::error::the tag is $REF_NAME and the version's tag is plotplot-v$crate"
             exit 1
           fi
 
