@@ -2,13 +2,15 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>plotplot</title>
+<title>agents-say-done · plotplot</title>
 <link rel="stylesheet" href="./loop.css">
 <body>
 <noscript>This page renders its markdown payload with JavaScript — enable JS, or read the raw payload in the page source.</noscript>
 <script type="text/markdown" id="loop">
 # Agents say done, and nothing checks
 **Pain.** An agent finishes a task and says it is done. Done is decided by the agent's own prose: the tests it says it ran, the review it says it gave, the doc it says it updated. Across many agents on many vendors, over months, the claims drift from the code, the documents drift from both, and the person who owns the repository cannot tell what is proven from what is asserted without reading everything.
+
+## For #the-owner
 
 ## Why it persists
 Every harness ships its own loop and its own notion of finished, and none of them is a file a person can diff. Vendors sell the agent, not the harness around it, so "done" stays a signal only the agent produces. Fixing it for one vendor fixes nothing for the next.

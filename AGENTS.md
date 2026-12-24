@@ -76,7 +76,7 @@ and umbel by the recipes in `docs/engineering.md`.
 <!-- tend:begin -->
 ## tend — this project plans on loops
 
-- Orient first: `tend next docs/tend` (or the `loop_next` MCP tool) — next up, running now, needs-you, gone stale.
+- Orient first: `tend next docs/tend` (or the `tend_next` MCP tool) — next up, running now, needs-you, gone stale.
 - Nothing gets built that is not a loop first: shape the goal and its checks on the map before any code.
 - Only `tend verify` writes a pass. Never hand-flip a checkbox — a naked [x] renders claimed, not proven.
 - Done is what the checks say: a loop is done when every check on it carries a verified pass, and not one commit sooner.
