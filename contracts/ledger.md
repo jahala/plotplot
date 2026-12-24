@@ -62,7 +62,9 @@ month (`cap`), week (`cap-week`), day (`cap-day`). The vector's `pacing` cases h
 | `release` | the key has an open reservation that this tool made, or `why` is `reconciled` | `no-reservation` or `not-yours` |
 
 Only the tool that reserved a call knows what became of it, so only that tool may close it. A person who
-checked the bill may close any, as `reconciled`.
+checked the bill and found no charge may close any, as `reconciled`. A release records $0, so a call
+the bill does show is settled instead, at the amount charged and under the name of the tool that
+reserved it.
 
 An allowed `reserve` writes the cap it was decided under as `cap_usd`. The vector marks each one
 with `writes`, and a step with `owner_sets_cap_usd` changes the budget's cap before it is decided.
@@ -98,7 +100,8 @@ in `contracts/fixtures/ledger/lock.json`, so clients in different runtimes share
 The lock in use until well moves (jahala/well 3) is one per month file, `<yyyy-mm>.jsonl.lock`. A
 client on the old lock and one on the new do not see each other, so the two must never run side by
 side. Every client that carries a copy of the ledger's code calls the `well` command first, and only
-then does well take the new lock.
+then does well take the new lock. A `well run` that is under way keeps the old lock until it
+settles, so well switches only while no `well` command is running on the ledger.
 
 ## What a reader may rely on
 
