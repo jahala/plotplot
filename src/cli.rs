@@ -15,7 +15,7 @@ use crate::doctor::live;
 use crate::error::{Error, Result};
 use crate::harness::Harness;
 use crate::lock::{Lock, read_lock};
-use crate::{VERSION, bundle, check, doctor, friction, hook, init, lock, receipt, redact};
+use crate::{VERSION, bundle, check, doctor, friction, hook, init, lock, receipt, redact, status};
 
 /// `plotplot`, the stem of the garden.
 #[derive(Debug, Parser)]
@@ -51,6 +51,8 @@ pub enum Face {
     Check(CheckArgs),
     /// Prove the garden is planted: one line per check, exit 0 when every check passes.
     Doctor(DoctorArgs),
+    /// Show what waits for you: each question in hedge's queue, and the command that answers it.
+    Status,
     /// Replace every secret in the text on stdin with `[REDACTED]` and write it to stdout.
     Redact(RedactArgs),
     /// The pinned judges `garden.lock` names.
@@ -370,6 +372,7 @@ pub fn run(args: Args, root: &Path, stdout: &mut dyn Write, stderr: &mut dyn Wri
             check::run_face(root, &face, format, stdout, stderr)
         }
         Face::Lock { command } => lock::run(root, &command, stdout, stderr),
+        Face::Status => status::run_face(search_path().as_deref(), stdout, stderr),
         // Read as bytes, so input that is not UTF-8 reaches the face and is refused there
         // with nothing on stdout, rather than failing in a reader that names no contract.
         Face::Redact(face) => {
