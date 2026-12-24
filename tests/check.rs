@@ -88,6 +88,9 @@ fn lock_pinning(pins: &[(&str, &str)]) -> String {
     toml
 }
 
+/// The variable GitHub names a step's summary file in.
+const STEP_SUMMARY: &str = "GITHUB_STEP_SUMMARY";
+
 /// A planted repository with beds and gates, made one call at a time.
 struct Fixture {
     root: tempfile::TempDir,
@@ -194,11 +197,26 @@ impl Fixture {
     }
 
     fn check(&self, args: &[&str]) -> std::process::Output {
+        self.command(args).output().expect("the stem runs")
+    }
+
+    /// The check as a step of a workflow runs it, with `summary` as the file GitHub shows.
+    fn check_in_a_step(&self, summary: &Path) -> std::process::Output {
+        self.command(&[])
+            .env(STEP_SUMMARY, summary)
+            .output()
+            .expect("the stem runs")
+    }
+
+    /// Outside any step, also when these tests are themselves one: a fixture's findings are
+    /// never to appear on the page of a real run.
+    fn command(&self, args: &[&str]) -> Command {
         let mut command = Command::cargo_bin("plotplot").expect("the plotplot binary is built");
         command.current_dir(self.path());
+        command.env_remove(STEP_SUMMARY);
         command.arg("check");
         command.args(args);
-        command.output().expect("the stem runs")
+        command
     }
 }
 
@@ -724,6 +742,79 @@ fn the_table_format_prints_one_row_per_gate() {
     assert!(tilth.join(" ").contains("could not judge"), "{table}");
     // A table is what stdout carries; the merged log is not also printed.
     assert!(!table.contains("\"version\""), "{table}");
+}
+
+/// The summary file of a step, holding what an earlier program of the same step wrote.
+fn step_summary(fixture: &Fixture) -> PathBuf {
+    let summary = fixture.path().join("step-summary.md");
+    write(&summary, "earlier\n");
+    summary
+}
+
+#[test]
+fn a_step_of_a_workflow_shows_the_findings_and_answers_as_it_always_did() {
+    let fixture = Fixture::new();
+    fixture
+        .bed("weeder", "weeder", "weeder check --format sarif", false)
+        .gate("weeder", Some(&sarif_log("weeder", true)), 2);
+    let summary = step_summary(&fixture);
+
+    let outside = fixture.check(&[]);
+    assert_eq!(
+        std::fs::read_to_string(&summary).expect("the summary"),
+        "earlier\n",
+        "outside a step nothing is written"
+    );
+    let inside = fixture.check_in_a_step(&summary);
+    assert_eq!(inside, outside, "the log and the exit code stay the same");
+
+    let page = std::fs::read_to_string(&summary).expect("the summary");
+    let page = page
+        .strip_prefix("earlier\n")
+        .expect("what was there stays");
+    assert!(
+        page.starts_with("## plotplot check\n\n2 findings block this change.\n\n### weeder\n"),
+        "{page}"
+    );
+    assert!(
+        page.contains("| **blocks** | T1 | sarif-demo/tests/parser.test.ts:4 | 1 test case"),
+        "{page}"
+    );
+}
+
+#[test]
+fn a_step_whose_gates_were_never_asked_shows_why() {
+    let fixture = Fixture::new();
+    write(
+        &fixture.path().join(".plotplot/beds/weeder/garden.json"),
+        "{",
+    );
+    let summary = step_summary(&fixture);
+
+    let output = fixture.check_in_a_step(&summary);
+    assert_eq!(code_of(&output), 3, "{}", stderr_of(&output));
+    let page = std::fs::read_to_string(&summary).expect("the summary");
+    assert!(
+        page.starts_with("earlier\n## plotplot check\n\nCould not judge: ")
+            && page.contains("garden.json"),
+        "{page}"
+    );
+}
+
+#[test]
+fn a_summary_that_cannot_be_written_is_said_and_changes_no_answer() {
+    let fixture = Fixture::new();
+    fixture
+        .bed("weeder", "weeder", "weeder check --format sarif", false)
+        .gate("weeder", Some(&sarif_log("weeder", true)), 2);
+
+    let output = fixture.check_in_a_step(&fixture.path().join("no/such/summary.md"));
+    assert_eq!(code_of(&output), 2, "{}", stderr_of(&output));
+    assert!(
+        stderr_of(&output).contains("the summary was not written: "),
+        "{}",
+        stderr_of(&output)
+    );
 }
 
 #[test]

@@ -48,7 +48,8 @@ plotplot version
   hook entry the stem's dispatcher, the hooks live, the judges the lock names; `--live` drives
   one real session per harness and proves from the friction journal that each hook fired.
 - `check` runs every gate the manifests declare and returns one SARIF 2.1.0 log: exit 2 on a
-  block, 3 when a gate could not run.
+  block, 3 when a gate could not run. In a GitHub workflow the findings also stand as a table
+  on the run's summary page.
 - `status` shows what waits for you: each question in hedge's queue, when silence answers no,
   and the command that answers it. Exit 3 when the queue could not be read.
 - `receipt seal` attaches an unsigned in-toto statement to a commit under
