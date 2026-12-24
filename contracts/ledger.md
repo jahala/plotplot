@@ -31,7 +31,7 @@ what it is about to spend refuses to spend.
 | `key` | sha256 of the request's canonical JSON (its model, state and questions, keys sorted, no spaces), lowercase hex |
 | `event` | `reserve`, `settle` or `release` |
 | `usd` | for `reserve`, the estimate; for `settle`, what the provider charged; for `release`, 0 |
-| `why` | on `release` only: `not-sent` (the call never left), `refused` (the provider refused it without charging), or `reconciled` (a person checked the bill) |
+| `why` | on `release` only: `not-sent` (the call never left), `refused` (the provider refused it without charging), `reconciled` (a person checked the bill), or `free` (the reservation was made under a cap of 0, so nothing can have been charged) |
 | `cap_usd` | on `reserve` only: the cap the decision compared against. Reserve lines written before this field existed lack it, and are never rewritten to add it |
 
 ## Decisions
@@ -60,7 +60,7 @@ month (`cap`), week (`cap-week`), day (`cap-day`). The vector's `pacing` cases h
 |---|---|---|
 | `reserve` | the key has no open reservation, and for the month, the week and the day, spent in it plus every open reservation plus this estimate is at most its limit | `unsettled`, `cap`, `cap-week` or `cap-day` |
 | `settle` | the key has an open reservation; the charge may exceed the estimate | `no-reservation` |
-| `release` | the key has an open reservation | `no-reservation` |
+| `release` | the key has an open reservation, and for `free`, that reservation's `cap_usd` is 0 | `no-reservation` or `not-free` |
 
 An allowed `reserve` writes the cap it was decided under as `cap_usd`. The vector marks each one
 with `writes`, and a step with `owner_sets_cap_usd` changes the budget's cap before it is decided.
@@ -68,6 +68,12 @@ with `writes`, and a step with `owner_sets_cap_usd` changes the budget's cap bef
 A reservation that never settles blocks sending the same request again until a person reconciles it,
 because the provider may already have charged it. Only a rate limit (HTTP 429 or 529) or a failure
 before the request left the machine may be retried under the same reservation.
+
+A budget with a cap of 0 charges nothing, so a call on it that dropped its connection cannot have cost
+anything and needs no person. Its client may release it as `free` and send it again, a bounded number
+of times, each one on the ledger. The reservation's own `cap_usd` decides, never the cap the budgets
+file names today, so lowering a paid budget to 0 frees no earlier call. The vector's `free_release`
+cases hold this.
 
 ## The lock
 

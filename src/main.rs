@@ -1,12 +1,14 @@
-//! The binary. It reads the arguments and the current directory, hands both to the library
-//! as the repository root, and turns the number the library returns into a process status.
-//! The library never reads the current directory; this is the only place that does.
+//! The binary. It reads the arguments and the current directory, hands the library the top of
+//! the checkout that directory stands in as the repository root, and turns the number the
+//! library returns into a process status. The library never reads the current directory; this
+//! is the only place that does.
 
 use std::io::Write;
 use std::process::ExitCode;
 
 use clap::Parser;
 
+use plotplot::checkout::Checkout;
 use plotplot::cli;
 
 fn main() -> ExitCode {
@@ -16,7 +18,7 @@ fn main() -> ExitCode {
     let mut stderr = std::io::stderr().lock();
 
     let root = match std::env::current_dir() {
-        Ok(root) => root,
+        Ok(directory) => Checkout::around(&directory).top().to_path_buf(),
         Err(error) => {
             let _ = writeln!(stderr, "the current directory could not be read: {error}");
             return ExitCode::from(1);

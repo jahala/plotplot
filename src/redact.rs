@@ -334,7 +334,7 @@ fn inside_quotes<'t>(captures: Captures<'t>) -> Option<(&'t str, usize, usize)> 
 /// Never a hex digest of 40 or 64 characters (a git sha, a sha256), nor a UUID, nor a
 /// Subresource Integrity digest such as `sha512-<base64>`: a digest is never a secret, and a
 /// lock whose digests are scrubbed verifies nothing. A token must also mix at least two of
-/// lowercase, uppercase and digits, since a run of one case joined by separators is a name.
+/// lowercase, uppercase and digits, and mix them somewhere between two separators.
 fn entropy(patterns: &Patterns, text: &str) -> Vec<Span> {
     patterns
         .token
@@ -346,6 +346,7 @@ fn entropy(patterns: &Patterns, text: &str) -> Vec<Span> {
                 && !patterns.uuid.is_match(token)
                 && !is_integrity_digest(token)
                 && character_classes(token) >= 2
+                && !is_made_of_words(token)
                 && shannon_entropy(token) > ENTROPY_THRESHOLD
         })
         .filter_map(|token| span(token.start(), token.end(), Layer::Entropy))
@@ -426,6 +427,18 @@ fn character_classes(token: &str) -> usize {
     .iter()
     .filter(|present| **present)
     .count()
+}
+
+/// Whether every part between separators is a word or a number: one case, one run of
+/// digits, or a capitalised word. A path with a date in it is long and varied enough to
+/// read as random, and is made of these. A random token of [`ENTROPY_MIN_LEN`] characters
+/// is not: it would have to change separator each time it changed case.
+fn is_made_of_words(token: &str) -> bool {
+    token.split(['/', '_', '+', '-', '=']).all(|part| {
+        let rest = part.strip_prefix(|c: char| c.is_ascii_uppercase());
+        character_classes(part) <= 1
+            || rest.is_some_and(|rest| rest.chars().all(|c| c.is_ascii_lowercase()))
+    })
 }
 
 /// Shannon entropy in bits per character.
@@ -577,7 +590,7 @@ mod tests {
     #[test]
     fn every_fixture_row_redacts_to_its_out_with_its_tally() {
         let rows = rows();
-        assert_eq!(rows.len(), 34, "the fixture table has 34 rows");
+        assert_eq!(rows.len(), 38, "the fixture table has 38 rows");
         for row in rows {
             let input = decode(&row.id, "in", &row.input);
             let want = decode(&row.id, "out", &row.out);

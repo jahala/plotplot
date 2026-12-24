@@ -60,7 +60,7 @@ test("every platform the release builds maps to its target, and no other does", 
 test("the asset is the release's own, at the package's version", () => {
   assert.equal(
     installer.assetUrl(VERSION, "aarch64-apple-darwin"),
-    "https://github.com/jahala/plotplot/releases/download/v0.1.0/plotplot-aarch64-apple-darwin.tar.gz",
+    "https://github.com/jahala/plotplot/releases/download/plotplot-v0.1.0/plotplot-aarch64-apple-darwin.tar.gz",
   );
 });
 

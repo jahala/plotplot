@@ -49,8 +49,10 @@ A change that breaks one of these is wrong even if every test passes.
 5. **Zero-tax presence.** A bed costs an agent nothing in context unless it is speaking, and
    it speaks only on evidence. Capabilities are CLIs behind a skill; channels are MCP with
    at most three tools; gates and boundaries are hooks and git hooks.
-6. **Measured or silent.** Every bed declares one falsifiable metric and ships the command
-   that measures it. A bed that cannot be measured does not get to speak at session start.
+6. **Measured or silent.** A claim carries its number and the command that prints it, or it
+   is not made. A declared metric belongs to an experiment that it can end, such as quadrat,
+   and ships with the command that measures it; it is never a field every tool must fill.
+   A bed that cannot be measured does not get to speak at session start.
 7. **One idea, one home.** Each contract is defined once and consumed everywhere.
 8. **Independence of slices.** Anything that judges differs from the builder in mechanism,
    information source, and party. A model review sharing the builder's context is not a gate.
@@ -123,11 +125,11 @@ using `scripts/fit/<bed>.sh <check>`. Your bed must make each one pass.
 
 | Id | Check | Applies to |
 |---|---|---|
-| F1 | `garden.json` at the bed's root validates against the manifest schema: name, kind, version, install per platform, faces, check command, metric command, declared context cost | every bed |
+| F1 | `garden.json` at the bed's root validates against the manifest schema: name, kind, version, install per platform, faces, check command, declared context cost, and the metric command where there is one | every bed |
 | F2 | the bed's check face emits **SARIF 2.1.0** that validates against the SARIF schema | every bed with a gate |
 | F3 | on a clean machine with no other garden tool, the bed installs and its own suite passes | every bed |
 | F4 | measured startup context cost is at or under the cost declared in the manifest | every bed with a skill or MCP face |
-| F5 | the declared metric command runs and its latest result is committed in the bed's repo | every bed |
+| F5 | the declared metric command runs and its latest result is committed in the bed's repo | every bed that declares a metric |
 | F6 | `.brand/products/<bed>/` exists, the page passes the petals check with zero errors, and the garden footer lists every bed | every bed with a page |
 | F7 | the bed keeps its references: `AGENTS.md` holds the core page within 150 lines, `CLAUDE.md` is one line that imports it, `docs/architecture.md` and `docs/engineering.md` exist, and every path the three cite resolves in the tree | every bed |
 
@@ -292,7 +294,7 @@ Settled 2026-10-26 and 2026-10-27, with the layers decision (`docs/decisions/202
 
 Your final message and your loop's Tried carry the same facts: what changed, test output
 before and after, the fit checks you believe now pass and the command that proves each, the
-metric result, spend if any, what you could not verify, and the decisions waiting for the
+metric result if the bed declares one, spend if any, what you could not verify, and the decisions waiting for the
 owner. No time estimates. No "phase two". No promise about work not done.
 
 ## 8. Order, and the kill criteria that travel with it

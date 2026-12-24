@@ -67,7 +67,8 @@ verifies beds from outside; it never builds them.
 
 A loop's check is done when `tend verify` stamps it against its evidence script; a hand
 `[x]` renders as claimed. A landing is done when its pull request merged on green with
-`npm test` run first on any change under `contracts/` (it is not in CI). A bed's version is
+`npm test` run first on any change under `contracts/` (CI runs only the tests that need no
+other bed). A bed's version is
 proven when its fit script holds every claim against `garden.lock`. Records (Tried lines,
 plans, briefs) are the only things written by hand; work is conducted through tend, pleach
 and umbel by the recipes in `docs/engineering.md`.

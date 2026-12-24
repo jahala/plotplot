@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Validates every positive contracts/fixtures/manifest/*.garden.json against
 # contracts/manifest.schema.json, and confirms each negative fixture (missing kind,
-# undeclared context cost, no metric command) is rejected. Run from the repository root,
+# undeclared context cost) is rejected. Run from the repository root,
 # no arguments. Prints one line per assertion. Exits 0 if every assertion passed, 1
 # otherwise.
 set -u
@@ -56,6 +56,9 @@ for f in "$fixdir"/*.garden.json; do
   put_away /tmp/manifest-test-out.$$
 done
 
+[ -f "$fixdir/no-metric.garden.json" ] && ! grep -q '^  "metric"' "$fixdir/no-metric.garden.json"
+assert $? "a bed that names no metric is among the positive fixtures"
+
 expected_beds="tilth tend petals pleach umbel copeca pollen weeder"
 for bed in $expected_beds; do
   if [ -f "$fixdir/$bed.garden.json" ]; then
@@ -87,9 +90,8 @@ declare_negative() {
 declare_negative "$fixdir/invalid-missing-kind.garden.json" "a missing kind"
 declare_negative "$fixdir/invalid-git-no-rev.garden.json" "a git install without a pinned commit"
 declare_negative "$fixdir/invalid-smoke-shell-string.garden.json" "a smoke command written as a shell string"
-declare_negative "$fixdir/invalid-repository-as-bed.garden.json" "a bed manifest missing install, faces, check, metric, context and coverage"
+declare_negative "$fixdir/invalid-repository-as-bed.garden.json" "a bed manifest missing install, faces, check, context and coverage"
 declare_negative "$fixdir/invalid-undeclared-context.garden.json" "an undeclared context cost"
-declare_negative "$fixdir/invalid-no-metric.garden.json" "no metric command"
 
 # every negative fixture in the folder is declared above, so none sits there untested
 for file in "$fixdir"/invalid-*.json; do

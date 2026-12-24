@@ -1,0 +1,415 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://plotplot.ai/contracts/agent-step.schema.json",
+  "title": "An agent step and its test cases",
+  "description": "The JSON files in an agent step's folder (contracts/agent-step.md). Each file has a shape under $defs: settings.json is settings, case.json is case, a file in graders/ is grader, and a line of a tool's stand-in is standin.",
+  "anyOf": [
+    {
+      "$ref": "#/$defs/settings"
+    },
+    {
+      "$ref": "#/$defs/case"
+    },
+    {
+      "$ref": "#/$defs/grader"
+    },
+    {
+      "$ref": "#/$defs/standin"
+    }
+  ],
+  "$defs": {
+    "settings": {
+      "type": "object",
+      "description": "which model runs the step, and how",
+      "required": [
+        "agent_step",
+        "provider",
+        "model",
+        "settings",
+        "tools"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "agent_step": {
+          "const": "1",
+          "description": "the format version"
+        },
+        "provider": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "description": "who made the model, in lowercase; a model reached through a reseller still names its maker"
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "description": "the exact model, as the provider names it"
+        },
+        "settings": {
+          "type": "object",
+          "minProperties": 1,
+          "description": "every setting sent with the call, such as temperature, by the provider's own names"
+        },
+        "tools": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "every tool the step may call; empty when it calls none"
+        },
+        "decision": {
+          "type": "object",
+          "description": "present when the step is a typed decision",
+          "required": [
+            "answer",
+            "confidence",
+            "threshold",
+            "unclear"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "answer": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the answer's field that holds the yes or no, the choice or the score"
+            },
+            "confidence": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the answer's field that holds the confidence, from 0 to 1"
+            },
+            "threshold": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "the dial: an answer below this confidence is unclear"
+            },
+            "unclear": {
+              "enum": [
+                "agent",
+                "person"
+              ],
+              "description": "who gets an unclear answer"
+            }
+          }
+        }
+      }
+    },
+    "case": {
+      "type": "object",
+      "description": "one test of the step",
+      "required": [
+        "says",
+        "runs",
+        "max_cost_usd"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "says": {
+          "type": "string",
+          "minLength": 1,
+          "description": "what this check protects, in a sentence"
+        },
+        "runs": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "how many times to run it, each run fresh"
+        },
+        "max_cost_usd": {
+          "type": "number",
+          "minimum": 0,
+          "description": "the most one run of the step may cost, its retry included"
+        }
+      }
+    },
+    "standin": {
+      "type": "object",
+      "description": "one line of fixtures/tools/<tool>.jsonl",
+      "required": [
+        "args",
+        "result"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "args": {
+          "type": "object",
+          "description": "the call's arguments, compared as JSON values"
+        },
+        "result": {
+          "description": "what the tool gives back"
+        }
+      }
+    },
+    "grader": {
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "oneOf": [
+        {
+          "$ref": "#/$defs/schema"
+        },
+        {
+          "$ref": "#/$defs/pattern"
+        },
+        {
+          "$ref": "#/$defs/quoted"
+        },
+        {
+          "$ref": "#/$defs/tool-used"
+        },
+        {
+          "$ref": "#/$defs/file-written"
+        },
+        {
+          "$ref": "#/$defs/agreement"
+        },
+        {
+          "$ref": "#/$defs/rubric"
+        }
+      ]
+    },
+    "schema": {
+      "type": "object",
+      "description": "the answer matches a schema",
+      "required": [
+        "type",
+        "says",
+        "schema"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "schema"
+        },
+        "says": {
+          "type": "string",
+          "minLength": 1,
+          "description": "what this check protects, in a sentence"
+        },
+        "schema": {
+          "type": "object",
+          "description": "a JSON Schema (draft 2020-12) the answer must match, on top of answer.schema.json"
+        }
+      }
+    },
+    "pattern": {
+      "type": "object",
+      "description": "a pattern is present in the answer, or absent from it",
+      "required": [
+        "type",
+        "says",
+        "pattern",
+        "present"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "pattern"
+        },
+        "says": {
+          "type": "string",
+          "minLength": 1,
+          "description": "what this check protects, in a sentence"
+        },
+        "pattern": {
+          "type": "string",
+          "minLength": 1,
+          "description": "a JavaScript regular expression, read with the u flag, searched for in the answer's text"
+        },
+        "present": {
+          "type": "boolean",
+          "description": "true when the pattern must be found, false when it must not"
+        }
+      }
+    },
+    "quoted": {
+      "type": "object",
+      "description": "the answer's quotes are in what the step was given, word for word",
+      "required": [
+        "type",
+        "says",
+        "field"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "quoted"
+        },
+        "says": {
+          "type": "string",
+          "minLength": 1,
+          "description": "what this check protects, in a sentence"
+        },
+        "of": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$",
+          "description": "the list in the answer that holds the quotes, names joined by dots; without it the quote is in the answer itself"
+        },
+        "field": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$",
+          "description": "the field that holds the quote"
+        }
+      }
+    },
+    "tool-used": {
+      "type": "object",
+      "description": "the step called a tool, or never did",
+      "required": [
+        "type",
+        "says",
+        "tool",
+        "used"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "tool-used"
+        },
+        "says": {
+          "type": "string",
+          "minLength": 1,
+          "description": "what this check protects, in a sentence"
+        },
+        "tool": {
+          "type": "string",
+          "minLength": 1
+        },
+        "used": {
+          "type": "boolean",
+          "description": "true when the step must call the tool at least once, false when it must never"
+        }
+      }
+    },
+    "file-written": {
+      "type": "object",
+      "description": "the step wrote a file, and it is not empty",
+      "required": [
+        "type",
+        "says",
+        "path"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "file-written"
+        },
+        "says": {
+          "type": "string",
+          "minLength": 1,
+          "description": "what this check protects, in a sentence"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "allOf": [
+            {
+              "not": {
+                "pattern": "^/"
+              }
+            },
+            {
+              "not": {
+                "pattern": "(^|/)\\.\\.(/|$)"
+              }
+            }
+          ],
+          "description": "the file, from the run's folder"
+        }
+      }
+    },
+    "agreement": {
+      "type": "object",
+      "description": "the case's runs agree on the named fields",
+      "required": [
+        "type",
+        "says",
+        "by",
+        "at_least"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "agreement"
+        },
+        "says": {
+          "type": "string",
+          "minLength": 1,
+          "description": "what this check protects, in a sentence"
+        },
+        "of": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$",
+          "description": "the list in the answer whose items are compared, names joined by dots; without it the whole answer is the one item"
+        },
+        "by": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$"
+          },
+          "description": "the fields that must be equal for two items to be the same"
+        },
+        "at_least": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "description": "the lowest share of items any two runs may have in common"
+        }
+      }
+    },
+    "rubric": {
+      "type": "object",
+      "description": "a model from another maker grades the answer without knowing where it came from",
+      "required": [
+        "type",
+        "says",
+        "rubric",
+        "provider",
+        "model",
+        "settings",
+        "max_cost_usd"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "rubric"
+        },
+        "says": {
+          "type": "string",
+          "minLength": 1,
+          "description": "what this check protects, in a sentence"
+        },
+        "rubric": {
+          "type": "string",
+          "minLength": 1,
+          "description": "what the answer must do to pass, written so that two readers would grade alike"
+        },
+        "provider": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "description": "who made the model, in lowercase; a model reached through a reseller still names its maker"
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "description": "the exact model, as the provider names it"
+        },
+        "settings": {
+          "type": "object",
+          "minProperties": 1,
+          "description": "every setting sent with the call, such as temperature, by the provider's own names"
+        },
+        "max_cost_usd": {
+          "type": "number",
+          "minimum": 0,
+          "description": "the most one grade may cost"
+        }
+      }
+    }
+  }
+}
