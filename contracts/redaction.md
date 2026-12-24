@@ -35,7 +35,7 @@ A span is redacted if any layer flags it. Each catches a class the others miss:
 
 | layer | catches | why the others miss it |
 |---|---|---|
-| entropy | random-looking tokens of 32 characters or more with high Shannon entropy | the only layer that works on a format nobody has a rule for |
+| entropy | random-looking tokens of 32 characters or more with high Shannon entropy, unless every part between separators is one word or one number | the only layer that works on a format nobody has a rule for |
 | format | known provider formats, a vendored corpus in the stem | entropy too low, or alphabet too narrow, to clear the threshold |
 | prefix | `sk-`, `sk_live_`, `ghp_`, `xox`, `npm_`, `AIza`, `SG.`, `sb_secret_`, `AKIA` and the like, with a plausible tail | corpus rules are length-pinned and miss a key quoted alone |
 | uri | `scheme://user:password@host`: the password in the userinfo | a memorable password has low entropy and matches no format |
@@ -45,7 +45,7 @@ A span is redacted if any layer flags it. Each catches a class the others miss:
 ## Over-redaction is a failure too
 
 The garden is full of strings that look like secrets and are not: git commit shas, sha256
-digests in locks and receipts, UUIDs, version pins, `{fromEnv:NAME}` and `${NAME}` references,
+digests in locks and receipts, UUIDs, version pins, paths with a date in them, `{fromEnv:NAME}` and `${NAME}` references,
 prose that names a password without holding one, and the `[REDACTED]` token itself. The fixture
 table holds one row for each, and a row that changes is a defect of the same weight as a
 leaked secret: a lock whose digests are scrubbed verifies nothing.
