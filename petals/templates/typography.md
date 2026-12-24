@@ -11,16 +11,21 @@
 <!-- One row per role. Weight lists every weight the face ships as the brand
      loads it: single weights (400, 600) or a variable range (400..700).
      Style is normal, or normal, italic when the italic is loaded too.
-     check.sh reads this table: a page that asks a face for a weight or style
-     not listed here gets it faked by the browser, and that is an error. Keep
-     the roles Heading, Body and Code; add Interface when it is a different
-     face from Body. -->
+     petals check reads this table: a page that asks a face for a weight or
+     style not listed here gets it faked by the browser, and that is an error.
+     The weights in the Heading row are also the weights a heading may have.
+     Synthesis is off when the brand forbids faked styles: a page that uses
+     the face must then set font-synthesis: none. Otherwise leave it empty.
+     A system stack ships no face of its own: write the family as the source
+     does (ui-monospace), with system as its weights and styles.
+     Keep the roles Heading, Body and Code; add Interface when it is a
+     different face from Body. -->
 
-| Role | Font Family | Weight | Style |
-|------|------------|--------|-------|
-| Heading | {{FONT_HEADING}} | {{FONT_HEADING_WEIGHTS}} | {{FONT_HEADING_STYLES}} |
-| Body | {{FONT_BODY}} | {{FONT_BODY_WEIGHTS}} | {{FONT_BODY_STYLES}} |
-| Code | {{FONT_CODE}} | {{FONT_CODE_WEIGHTS}} | {{FONT_CODE_STYLES}} |
+| Role | Font Family | Weight | Style | Synthesis |
+|------|------------|--------|-------|-----------|
+| Heading | {{FONT_HEADING}} | {{FONT_HEADING_WEIGHTS}} | {{FONT_HEADING_STYLES}} | {{FONT_HEADING_SYNTHESIS}} |
+| Body | {{FONT_BODY}} | {{FONT_BODY_WEIGHTS}} | {{FONT_BODY_STYLES}} | {{FONT_BODY_SYNTHESIS}} |
+| Code | {{FONT_CODE}} | {{FONT_CODE_WEIGHTS}} | {{FONT_CODE_STYLES}} | {{FONT_CODE_SYNTHESIS}} |
 
 ## Weight Scale
 
@@ -46,13 +51,19 @@
 ## Font Loading
 
 <!-- The <link> lines every HTML page puts in its <head> to load the faces,
-     one per line. petals review copies them into its index page. -->
+     one per line. petals review copies them into its index page. For a font
+     bundled by a package manager, write the package and version in words
+     instead of the block (@fontsource/inter 5.1.0, imported in main.ts);
+     for a system stack, write "none". The review page then shows the fallback
+     stack. -->
 
 ```html
 <link rel="stylesheet" href="{{FONT_STYLESHEET_URL}}">
 ```
 
 ## @font-face Declarations
+
+<!-- Optional: only for faces the project serves itself. -->
 
 ```css
 /* Heading font: {{FONT_HEADING}} */
@@ -78,7 +89,7 @@
 
 ## Fallback Stacks
 
-<!-- export-tokens.sh turns each --font-<role> line into the token
+<!-- petals tokens turns each --font-<role> line into the token
      --PREFIX-font-<role>, PREFIX as in colors.md. Keep heading, body and code. -->
 
 ```css

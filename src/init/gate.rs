@@ -77,6 +77,7 @@ jobs:
   {check}:
     name: {check}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       # The pull request's merge commit, as data only, with no credential left behind.
       - uses: actions/checkout@v5

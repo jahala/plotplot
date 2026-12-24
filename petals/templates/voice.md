@@ -4,7 +4,7 @@
   Template: voice.md
   Forbidden terms and tone rules must be stated in the source.
   Do not invent forbidden terms or tone descriptors.
-  check.sh reads the Forbidden Terms and Terminology tables. It flags em
+  petals check reads the Forbidden Terms and Terminology tables. It flags em
   dashes in copy only when the Em dashes line below bans them; fill that line
   only from the source.
 -->

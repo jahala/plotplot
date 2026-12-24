@@ -1,51 +1,63 @@
 {
+  "$schema": "https://github.com/jahala/plotplot/blob/master/contracts/manifest.schema.json",
   "name": "petals",
-  "summary": "brand intelligence for coding agents; turns brand guidelines into files an agent discovers and uses",
+  "summary": "petals carries a brand into what agents build and checks what came out: colours, type, layout, surface, voice, content, component reuse and accessibility, as SARIF.",
   "kind": [
     "gate",
     "capability"
   ],
-  "version": "0.1.0",
+  "version": "0.4.0",
   "install": {
     "git": {
-      "url": "https://github.com/jahala/petals.git",
-      "rev": "af3129f2858ce211468d99ff96e74631ac92be71"
+      "url": "https://github.com/jahala/petals",
+      "rev": "ea6232e5c046081024685de5c3fd292286cf6eca"
     }
   },
   "faces": {
-    "skill": "petals/SKILL.md"
+    "cli": "petals",
+    "skill": "petals/SKILL.md",
+    "git": [
+      "pre-commit",
+      "commit-msg"
+    ]
   },
-  "check": "bash petals/scripts/check.sh",
-  "metric": "bash tests/check.spec.sh",
+  "check": "petals gate --format sarif",
+  "check_strict": true,
+  "metric": "bash tests/control-page.spec.sh",
   "context": {
     "upfront_tokens": null
   },
   "coverage": {
     "languages": [],
     "kinds": [
-      "css",
       "html",
-      "markdown",
+      "htm",
+      "svg",
+      "css",
+      "scss",
+      "less",
       "jsx",
-      "tsx"
+      "tsx",
+      "vue",
+      "svelte",
+      "astro",
+      "ts",
+      "js",
+      "mjs"
     ]
   },
   "flagged": [
     {
-      "what": "install",
-      "why": "no package.json exists in the petals repository, so there is no published npm identifier yet; git names the repository's real remote (github.com/jahala/petals) as the only install mechanism that exists today."
+      "what": "python3 (3.9 or later), git and bash are runtime dependencies",
+      "why": "petals is one Python package that uses the standard library only, and the release unpacks it with a bash launcher; the planter's host must provide all three"
     },
     {
-      "what": "context.upfront_tokens",
-      "why": "no measured figure found; petals' own SKILL.md states the deterministic check spends zero tokens at run time, which is a different cost than the skill's session-start discovery cost, so this fixture does not conflate the two."
+      "what": "context.upfront_tokens is not measured yet",
+      "why": "measured or silent: the skill description's startup cost has not been counted with a tokenizer"
     },
     {
-      "what": "metric",
-      "why": "no dedicated benchmark script found; this fixture uses petals' own existing shell test spec (tests/check.spec.sh) as an honest interim stand-in for a declared falsifiable metric."
-    },
-    {
-      "what": "check",
-      "why": "petals/scripts/check.sh emits plain text and an exit code today, not SARIF 2.1.0; F2 is not yet satisfied."
+      "what": "install.git until releases exist",
+      "why": "a git install places no executable (the stem copies only a release artifact's top-level petals), so petals plants as a gate once its first release is published; scripts/build-release.sh builds that artifact"
     }
   ]
 }

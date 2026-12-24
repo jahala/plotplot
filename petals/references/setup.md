@@ -1,39 +1,46 @@
 # Where petals lives
 
-petals has two pieces, one lifecycle each:
+petals has two pieces, each with its own life:
 
-| Piece | What it is | Where it lives | Lifecycle |
+| Piece | What it is | Where it lives | Changes when |
 |-------|-----------|---------------|-----------|
-| **Skill directory** | SKILL.md, scripts, references, templates | Your platform's skills directory | Install once. Update when petals improves. |
-| **Brand directory** | `.brand/` — colors, typography, voice, identity, layout, components | Project root | Fetched from central brand repo. Updates when the brand changes. |
+| **Skill folder** | SKILL.md, the `petals` command, references, templates | Your agent's skills folder | petals improves |
+| **Brand folder** | `.brand/`: colors, typography, voice, identity, layout, components | The project's root | the brand changes |
 
-Never put `.brand/` inside the skill directory. Never duplicate the scripts into projects.
+Never put `.brand/` inside the skill folder, and never copy petals into a project that only uses it from an agent.
 
-### Install (once, anywhere)
+## Install (once per machine)
 
-petals is a single directory. Install it wherever your agent looks for skills:
-
-| Platform | Install path |
-|----------|-------------|
-| Claude Code | `~/.claude/skills/petals/` |
-| Codex CLI | `~/.codex/skills/petals/` |
-| Gemini CLI | `~/.gemini/skills/petals/` |
-| Cross-platform | `~/.agents/skills/petals/` (Codex, OpenCode, Gemini) |
-
-Use a symlink — it stays current with the repo:
+The skill is the inner `petals/` folder of the repository. Link it, so it stays current with the clone:
 
 ```bash
-ln -s /path/to/petals ~/.claude/skills/petals
+git clone https://github.com/jahala/petals
+ln -s "$PWD/petals/petals" ~/.claude/skills/petals          # the skill
+ln -s "$PWD/petals/petals/bin/petals" ~/.local/bin/petals   # the command, in a folder on your PATH
 ```
 
-The agent discovers `SKILL.md` on session start. No project-level setup needed. No copy-paste into every project. `bash scripts/lint-skills.sh [project-dir]` reports any skill a harness would drop without a word: no description, a name that differs from its directory, or no always-on instruction (AGENTS.md, CLAUDE.md) that names it.
+| Agent | Skills folder |
+|----------|-------------|
+| Claude Code | `~/.claude/skills/` |
+| Codex CLI | `~/.codex/skills/` |
+| Gemini CLI | `~/.gemini/skills/` |
+| Codex, OpenCode and Gemini together | `~/.agents/skills/` |
 
-### How scripts are found
+The agent finds `SKILL.md` when a session starts. No project needs any setup. `petals lint-skills [folder]` names every skill an agent would drop without a word: one with no description, one whose name differs from its folder, or one no always-on instruction (AGENTS.md, CLAUDE.md) mentions.
 
-Every script path in SKILL.md and in these references is relative to the skill directory, the folder that holds SKILL.md. `scripts/check.sh` means "the `scripts/` directory next to `SKILL.md`" — whether petals was installed globally or per-project. The agent resolves `{skill-root}/scripts/check.sh` from wherever it loaded this file.
+petals needs python3 (3.9 or later) and git, and nothing else.
 
-The scripts find `.brand/` by walking up from `$PWD` — they don't need to be in the project. `scripts/lib/common.sh` does this automatically.
+## Where the command finds things
 
-### CI (the one reason to put petals in a project)
+`petals` finds the project by walking up from the file it judges, or from the folder you are in, to the nearest `.petalsrc` or `.brand/`. When `petals` is not on the PATH, call it as `bin/petals` in the folder that holds SKILL.md.
 
-If you want the deterministic check engine in CI, copy or symlink the skill directory into the project before the CI job runs. The scripts don't need a per-project copy otherwise. A repository that keeps a committed copy (the plotplot umbrella does) takes it with `bash scripts/vendor.sh <repo>` from a clean petals checkout, which stamps `petals/VERSION` with the commit, its tag and a checksum per file, and runs `bash petals/scripts/vendor.sh --check .` in CI so a hand-edited or stale copy fails.
+## In CI
+
+A CI job clones petals at a version tag and runs `petals gate`; `references/guardrails.md` has the job. A repository that has to keep its own copy takes one with `petals vendor <repository>` from a clean petals checkout. That stamps the copy with a `VERSION` file: the commit, its tag and a checksum for each file. In that repository's CI, `petals/bin/petals vendor --check .` fails when somebody edited the copy by hand.
+
+Update such a repository in two pull requests when its required check runs the copy from the base branch:
+
+1. The new copy of petals, and nothing else. The old copy judges it.
+2. The files the new copy writes differently: run `petals tokens` and commit `tokens.css` and `tokens.json`.
+
+In one pull request the old copy would judge token files it did not write, and refuse them. Merge the second right after the first. Between the two, every other pull request fails its token check.

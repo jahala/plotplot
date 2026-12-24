@@ -1,42 +1,79 @@
-# Guardrails (edit-time and merge-time)
+# Guardrails: while editing, at commit, at merge
 
-The SKILL auto-trigger covers generation time. Two more lines of defense, both optional recipes a project can adopt:
+The skill works while the agent builds. These three hold the result.
 
-**Edit-time — a deterministic hook.** The palette check is pure text matching; a Claude Code `PostToolUse` hook can run it on every edited UI file without an agent in the loop:
+## While editing
+
+A Claude Code hook can check each edited UI file and hand the findings back to the agent. In `.claude/settings.json`:
 
 ```json
 {
   "hooks": {
     "PostToolUse": [{
       "matcher": "Edit|Write",
-      "hooks": [{ "type": "command", "command": "sh .claude/hooks/petals-hex-guard.sh" }]
+      "hooks": [{ "type": "command", "command": "sh .claude/hooks/petals-check.sh" }]
     }]
   }
 }
 ```
 
-where `petals-hex-guard.sh` wraps the deterministic engine:
+The hook gets the edit as JSON on stdin. `.claude/hooks/petals-check.sh`:
 
 ```sh
 #!/bin/sh
-# nudge, never block: report findings, exit 0
-bash scripts/check.sh "$1" 2>/dev/null | grep -E 'ERROR|WARNING' || true
+file=$(jq -r '.tool_input.file_path')
+case $file in *.html|*.css|*.scss|*.jsx|*.tsx|*.vue|*.svelte|*.astro) ;; *) exit 0 ;; esac
+found=$(petals check "$file" 2>&1)
+case $? in
+  0) exit 0 ;;
+  1) printf '%s\n' "$found" | grep -E '^(ERROR|WARNING)' >&2 ;;
+  *) printf 'petals did not judge %s: %s\n' "$file" "$found" >&2 ;;
+esac
+exit 2   # exit 2 shows stderr to the agent; the edit stands
 ```
 
-**Merge-time — CI.** A pull-request job runs the full check on changed UI files:
+A clean page says nothing. When petals could not judge the page, the hook says so, because silence would read as a pass.
+
+## At commit
+
+`petals guard <hook>` is what a git hook calls. `petals guard pre-commit` judges what will be committed, which may differ from the files on disk. `petals guard commit-msg <message-file>` judges it again with that message's `Petals-allow:` trailers. Exit 0 lets the commit through. Anything else refuses it, with each finding on stderr. Other hooks pass.
+
+## At merge
+
+`petals gate [--base <ref>] [--format text|sarif]` judges the UI files a change touches and writes one report. With `--base` it judges what changed since that ref; without it, everything not yet committed. The brand and `.petalsrc` are read as the base has them, so a change cannot loosen its own rules.
+
+A `.ts`, `.js` or `.mjs` file counts as a UI file when it keeps a stylesheet in a template string, as in ``export const CSS = `.card { … }` ``. petals reads that string as CSS. A value the script fills in (`${size}`) is not judged. Neither is a stylesheet joined from several strings with `+`: keep it in one template, or in a `.css` file. Other program files are left alone, since the colours in them are often data.
 
 ```yaml
-- name: brand check (deterministic — gates)
-  run: |
-    for f in $(git diff --name-only origin/main -- '*.tsx' '*.css' '*.html'); do
-      bash scripts/check.sh "$f" || exit 1
-    done
-- name: brand check (agent — typography + tone, advisory)
-  run: claude -p "/petals check $(git diff --name-only origin/main -- '*.tsx' '*.css' '*.html' | tr '\n' ' ')"
+- uses: actions/checkout@v6
+  with: { fetch-depth: 0 }
+- run: git clone --quiet --depth 1 --branch <version> https://github.com/jahala/petals "$RUNNER_TEMP/petals"
+- run: |
+    "$RUNNER_TEMP/petals/petals/bin/petals" fetch <brand source> --ref <brand version>
+    "$RUNNER_TEMP/petals/petals/bin/petals" gate --base "origin/$GITHUB_BASE_REF"
 ```
 
-The deterministic engine is exact and gates the merge; the agent pass covers typography and tone and advises. No tokens are spent unless the cheap gate passes.
+Run the job on pull requests, and give it a `paths:` filter for your UI files and a `timeout-minutes:`. It tests the change in front of it, which is what GitHub's terms allow Actions for. Do not put petals on a timer there: to learn whether the brand moved on, run `petals drift` when you start work.
 
-**Merge-time, `petals gate`.** `petals/bin/petals gate [--base <ref>] [--format sarif|text]` is the single entry point for hosts that run one command and read one result. It finds the UI files a change touches (`--base <ref>` judges `<ref>...HEAD`; without it, the working tree against HEAD, untracked files included), runs `check.sh` on each, and writes one SARIF 2.1.0 log. Any error-level result makes the exit status 1. The gate reads `.petalsrc` and `.brand/` as the base carries them, never the change's copy, so a change cannot loosen its own rules. A `gate:` section with an `exclude:` list of globs in `.petalsrc` skips paths. With no brand at the base or in the working tree it exits 3 and prints nothing on stdout. A finding is allowed through on the record with a `Petals-allow: <rule> <reason>` trailer, in the commit being prepared (`--message-file`, which a commit-msg hook passes) or in any commit of the change: it stays in the log as a note whose SARIF suppression carries the reason. `--strict` reports it at its own level again. A trailer without a reason allows nothing.
+The fetch is there because git ignores a fetched brand; leave it out when the project commits its `.brand/`. Exit 1 means at least one error, and 3 means there was no brand to judge by.
 
-**Commit-time, `petals guard <hook>`.** The stem's planted git hooks call `petals guard pre-commit`, which judges the index (what will be committed, not the working tree), and `petals guard commit-msg <message-file>`, which judges it again with that message's `Petals-allow:` trailers. Exit 0 lets the commit through; otherwise each blocking finding is printed on stderr and the commit is refused. Other hooks pass through. A planted repository gets `petals` from a release: one tarball whose only member is a self-contained `petals` that unpacks its files into `${XDG_CACHE_HOME:-~/.cache}/petals/<content sha>/` on first run (one copy per version; safe to delete). `bash scripts/build-release.sh <dir>` builds it, byte-identical for one commit, with its sha256.
+## Letting a finding through
+
+To allow one finding in a page, name its rule and the reason in a comment. On a line of its own the comment covers the next line; beside other code it covers its own line. CSS and JSX use `/* … */`.
+
+```html
+<!-- petals-allow color/off-palette: the partner's logo keeps its own red -->
+<path fill="#ff0000" d="…"/>
+```
+
+To allow a rule for a whole change, add a trailer to the commit message:
+
+```
+Petals-allow: color/off-palette the partner's logo keeps its own red
+```
+
+Either way the finding stays in the log as a note with the reason, and without a reason nothing is allowed. `petals rules` lists the rule ids. For a trailer, `--strict` counts the finding again.
+
+## Where a planted repository gets petals
+
+The plotplot stem plants petals from a release: one file named `petals` that carries everything it needs. On its first run it unpacks into a cache folder named for its content, and a newer version puts the older copy in the trash. `scripts/build-release.sh <dir>` in the petals repository builds it.

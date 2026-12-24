@@ -44,7 +44,7 @@ Files: `assets/weeder-mark.svg` (paper) · `assets/weeder-mark-night.svg` (soil-
   handle loops stay open and the shears-on-a-stem reading survives.
 - Clear space: half the mark height on every side.
 - Two values only: the tile `#A37A6E` (`#A37A6E` on soil-night) and the ink `#1C1610`.
-  The night file is derived by `scripts/marks.py`, never drawn.
+  The night file is derived by `petals marks`, never drawn.
 - The blades never touch the leaves, and the stem is never drawn already cut. The shears are
   open, always. A severed stem is a different claim from the one weeder makes.
 - Never: close the handle loops into filled dots, add a hand holding them, set the blades in

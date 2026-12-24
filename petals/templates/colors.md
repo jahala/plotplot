@@ -5,10 +5,12 @@
   Every colour value must be stated in the source materials as a hex, RGB or
   CMYK value. Do not infer a hex from a colour name or a visual sample.
 
-  petals' scripts read this file. check.sh judges pages against every hex in
-  it and against the Contrast Pairings table. export-tokens.sh derives the
-  colour tokens from the CSS block at the end. Keep the headings and the table
-  columns as they are, and write each hex with six digits.
+  petals reads this file. petals check judges pages by every colour in it and
+  by the Contrast Pairings table. petals tokens derives the colour tokens from
+  the CSS block at the end. Keep the headings and the table columns as they
+  are. A colour may be a hex, rgb(), hsl(), oklch() or oklab(): write it as the
+  source does. A colour outside sRGB is reported by name.
+  A section marked Optional stays only when the brand needs it.
 -->
 
 ## Primary Palette
@@ -24,7 +26,7 @@
 | Border | {{COLOR_BORDER_HEX}} | {{COLOR_BORDER_RGB}} | {{COLOR_BORDER_CMYK}} | {{COLOR_BORDER_USAGE}} |
 
 <!-- Add a row for every other colour the source names (a hover shade, a
-     decorative fill). A colour in no table is off-palette to check.sh. -->
+     decorative fill). A colour in no table is off the palette. -->
 
 ## Semantic Roles
 
@@ -37,8 +39,11 @@
 
 ## Light / Dark Mode Variants
 
-<!-- One row per colour the dark block below changes, with both values. A
-     brand with no dark theme deletes this table and the dark block. -->
+<!-- For people: one row per colour whose value differs between the themes.
+     petals reads the CSS blocks at the end. A source that declares an
+     unchanged value again in its dark block keeps it in that block and out of
+     this table. A brand with no dark theme deletes this table and the dark
+     block. -->
 
 | Role | Light | Dark |
 |------|-------|------|
@@ -49,6 +54,20 @@
 | Background | {{COLOR_BG_HEX}} | {{BG_DARK}} |
 | Surface | {{COLOR_SURFACE_HEX}} | {{SURFACE_DARK}} |
 | Border | {{COLOR_BORDER_HEX}} | {{BORDER_DARK}} |
+
+## Product Accents
+
+<!-- Optional: a brand family only. One row per product, named as its folder
+     under products/. petals check warns when one product uses another's
+     accent; two products may share one. Each row becomes the token
+     --PREFIX-<product>. Dark is the accent on the dark theme; leave it empty
+     when it does not change. Plate text is ink or paper, the colour of the
+     product's mark on a tile of its accent; leave it empty for a mark without
+     a tile. -->
+
+| Product | Accent | Dark | Plate text |
+|---------|--------|------|------------|
+| {{PRODUCT_NAME}} | {{PRODUCT_ACCENT}} | {{PRODUCT_ACCENT_DARK}} | {{PRODUCT_PLATE_TEXT}} |
 
 ## Usage Rules
 
@@ -62,12 +81,13 @@
 <!-- One row per text colour on a background it is used on, in both themes.
      The first cell names both colours with their hex, foreground first, as
      "Name #HEX on Name #HEX". Ratio is the measured WCAG 2.x contrast. Class
-     is the brand's rule for the pair: reading, labels or decorative.
-     check.sh holds a page to the class: a reading pair under 4.5:1 or a
-     labels pair under 3.0:1 is an error, and a decorative pair set as words
-     is always an error. -->
+     is the brand's rule for the pair: reading, large or decorative.
+     petals check holds a page to the class: a reading pair under 4.5:1 or a
+     large pair under 3.0:1 is an error, and a decorative pair set as words
+     is always an error. petals tokens --check names a row whose colours miss
+     its class, or whose ratio is not the measured one. -->
 
-Classes: **reading** at least 4.5:1 (body copy, captions), **labels** at least 3.0:1 (labels, tags, type of 24px and up), **decorative** never words (marks, fills, washes).
+Classes: **reading** at least 4.5:1 (body copy, captions, labels, anything under 24px), **large** at least 3.0:1 (type from 24px, or from 18.66px in bold), **decorative** never words (marks, fills, washes).
 
 | Foreground on background | Ratio | Class |
 |---|---|---|
@@ -81,15 +101,26 @@ Classes: **reading** at least 4.5:1 (body copy, captions), **labels** at least 3
 
 ## CSS Custom Properties
 
-<!-- export-tokens.sh derives tokens.css from these two blocks.
+<!-- petals tokens derives tokens.css from these two blocks.
      PREFIX is the brand's token namespace: one lowercase word of letters
      and digits, such as acme, which gives --acme-primary. Use the prefix the
      source's own custom properties share; when the source has none, use the
-     brand name. Every property in both blocks carries it, and the scripts
-     read it from here, so a block that mixes prefixes is refused.
-     Keep the role names below: petals' pages and checks use them. Add a
-     property for every other colour in the tables above. Each hex must also
-     appear in a table row. -->
+     brand name. Every property in both blocks carries it, and petals reads it
+     from here, so a block that mixes prefixes is refused.
+     Keep the role names below. Add a property for every other colour in the
+     tables above. Each colour must also appear in a table row.
+     petals itself uses these roles: primary, text, text-soft, bg and border
+     (the review page), and primary, term-bg and term-text (the marks). A
+     brand whose own token for a role has another name says so in Token
+     Roles, below.
+     The second block holds the dark theme, under the selector the source's
+     own code switches to dark with: [data-theme="dark"] as below, .dark
+     (Tailwind, shadcn), :root.dark, or :root inside
+     @media (prefers-color-scheme: dark). Write that selector as it is;
+     petals reads it from here, and tokens.css writes the dark tokens under
+     it. Two blocks under different selectors are one dark theme only
+     when they declare the same values; otherwise they are refused, never
+     guessed. Leave the block out when the brand has no dark theme. -->
 
 ```css
 :root {
@@ -119,3 +150,14 @@ Classes: **reading** at least 4.5:1 (body copy, captions), **labels** at least 3
   --{{PREFIX}}-border: {{BORDER_DARK}};
 }
 ```
+
+## Token Roles
+
+<!-- Optional: only when the source's token for a role has another name. A
+     brand whose highlight is --acme-highlight, and whose --acme-accent is a
+     grey hover fill, writes: | accent | --acme-highlight |. Roles not listed
+     keep the name --PREFIX-<role>. -->
+
+| Role | Token |
+|------|-------|
+| {{TOKEN_ROLE}} | {{TOKEN_NAME}} |

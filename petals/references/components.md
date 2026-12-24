@@ -10,14 +10,14 @@ A contract says where a component is built, what it must show and which tokens i
 ## Before you build a control
 
 1. Look in `.brand/components/` for a contract whose **Covers** column names the element you need (`button`, `input[type=checkbox]`, `select`).
-2. If one exists, use the component from its **Home** file, with its **Class**. Do not write a new one, even a small one.
+2. If one exists, use the component from a **Home** file, with that row's **Class**. When there are several homes, use the one made for your kind of page. Do not write a new one, even a small one.
 3. If none exists and the project will use the control more than once, write the contract first, then build the component at the home it names.
 
 ## Writing a contract
 
-- **Home** has one row per place the component is built: the file, the class a use carries, and the raw elements it replaces, as CSS selectors. Keep it to one file unless the framework splits markup and style.
+- **Home** has one row per place the component is built: the file, the class a use carries, and the raw elements it replaces, as CSS selectors. Keep it to one unless different kinds of page need their own, such as a React component and a stylesheet class. The class of any home counts as a use.
 - **States** lists every state a user can meet: at least default, hover, focus visible, active and disabled for anything clickable. Each state names its tokens.
-- **Tokens** names a token for every value. Use only tokens `tokens.css` defines; `scripts/export-tokens.sh --check` fails on a contract that cites one it does not.
+- **Tokens** names a token for every value. Use only tokens `tokens.css` defines; `petals tokens --check` fails on a contract that cites one it does not. A token with an opacity (`bg-primary/10`) is written `--acme-primary @ 10%`.
 - **Rules** are numbered so a test, a review or a finding can cite them.
 - **Verification** gives each rule the test that holds it, or `Gap:` and the reason. Gaps are expected early; hiding them is not.
 
