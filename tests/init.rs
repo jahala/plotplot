@@ -537,6 +537,36 @@ fn the_five_git_hooks_are_written_executable_and_git_is_pointed_at_them() {
     }
 }
 
+#[test]
+fn a_commit_in_a_planted_repository_is_sealed_with_a_receipt() {
+    let (_tmp, root, _template, _home) = planted();
+
+    git(
+        &root,
+        &["commit", "-q", "--allow-empty", "-m", "the first commit"],
+    );
+    let output = std::process::Command::new("git")
+        .arg("-C")
+        .arg(&root)
+        .args([
+            "notes",
+            "--ref=refs/notes/plotplot/receipts",
+            "show",
+            "HEAD",
+        ])
+        .output()
+        .expect("git runs on the build machine");
+    assert!(
+        output.status.success(),
+        "the post-commit hook sealed nothing: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("https://plotplot.ai/receipt/v1"),
+        "{output:?}"
+    );
+}
+
 // ------------------------------------------- 7. the garden block and the own manifest
 
 #[test]

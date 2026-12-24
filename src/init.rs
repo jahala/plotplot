@@ -309,7 +309,13 @@ fn plant(
         planted.notes.extend(installed.notes);
     }
 
-    // 6. The git hooks, the configuration that makes git run them, and the ignores that keep
+    // 6. The stem the post-commit hook seals each commit with.
+    let hook_stem = layout::hook_stem(root);
+    if files::copy_if_changed(&stem, &hook_stem)? {
+        planted.changed.push(install::relative(root, &hook_stem));
+    }
+
+    //    The git hooks, the configuration that makes git run them, and the ignores that keep
     //    the stem's own state out of every commit.
     write_git_hooks(root, &beds, &mut planted)?;
     write_git_config(root, &mut planted)?;

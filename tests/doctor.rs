@@ -216,6 +216,10 @@ fn planted() -> (tempfile::TempDir, tempfile::TempDir) {
         make_executable(&file);
     }
 
+    let stem = layout::hook_stem(path);
+    std::fs::copy(env!("CARGO_BIN_EXE_plotplot"), &stem).expect("the stem beside the judges");
+    make_executable(&stem);
+
     let block = garden_block::render(SEASON, &beds);
     let agents = layout::agents_md(path);
     write(
@@ -586,6 +590,17 @@ fn a_missing_judge_fails_the_judges_check() {
     assert_eq!(code, 3);
     only_failure(&rows, "judges");
     assert!(detail(&rows, "judges").contains("tend"));
+}
+
+#[test]
+fn a_missing_stem_for_the_git_hooks_fails_the_stem_binary_check() {
+    let (root, home) = planted();
+    std::fs::remove_file(layout::hook_stem(root.path())).expect("the hooks' stem is removed");
+
+    let (code, rows) = doctor(root.path(), home.path());
+    assert_eq!(code, 3);
+    only_failure(&rows, "stem binary");
+    assert!(detail(&rows, "stem binary").contains("git hooks"));
 }
 
 #[test]

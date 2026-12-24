@@ -52,7 +52,8 @@ plotplot version
 - `status` shows what waits for you: each question in hedge's queue, when silence answers no,
   and the command that answers it. Exit 3 when the queue could not be read.
 - `receipt seal` attaches an unsigned in-toto statement to a commit under
-  `refs/notes/plotplot/receipts`; `verify` re-derives the subject digests from git.
+  `refs/notes/plotplot/receipts`, and a planted repository runs it after every commit;
+  `verify` re-derives the subject digests from git.
 - `redact` replaces every secret on stdin with `[REDACTED]` before a bed writes it
   (`contracts/redaction.md`); `--tally` counts the spans by layer on stderr.
 

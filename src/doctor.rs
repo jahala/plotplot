@@ -334,7 +334,8 @@ fn bundles(root: &Path, generated: &[(Harness, FileTree)]) -> Result<Finding> {
 }
 
 /// Every bundle's `bin/plotplot` is a copy of the binary now running, so a hook entry calls
-/// the stem that generated it rather than one left behind by an older season.
+/// the stem that generated it rather than one left behind by an older season. The git hooks'
+/// copy is held to the same.
 fn stem_binary(root: &Path, stem: &Path) -> Result<Finding> {
     let running = files::bytes_if_present(stem)?
         .map(files::sha256)
@@ -358,11 +359,23 @@ fn stem_binary(root: &Path, stem: &Path) -> Result<Finding> {
             Some(_) => {}
         }
     }
+    // The git hooks' own copy: without it the post-commit hook seals nothing, in silence.
+    let hook_stem = layout::hook_stem(root);
+    match files::bytes_if_present(&hook_stem)?.map(files::sha256) {
+        None => problems
+            .push("git hooks: no stem to seal a commit with, run `plotplot init`".to_owned()),
+        Some(found) if found != running => {
+            problems.push(
+                "git hooks: their stem is not the running one, run `plotplot init`".to_owned(),
+            );
+        }
+        Some(_) => {}
+    }
     Ok(verdict(
         CHECKS[1],
         problems,
         format!(
-            "{} is the running stem in all {}",
+            "{} is the running stem in all {}, and the git hooks have it too",
             bundle::STEM_BINARY,
             Harness::ALL.len()
         ),
