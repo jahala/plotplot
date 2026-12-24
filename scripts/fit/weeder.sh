@@ -21,9 +21,9 @@
 #                                for byte, and it states a blocked count, a false-positive count
 #                                and a percentage
 #   scripts/fit/weeder.sh f6     brand layer and footer: the pinned tag carries weeder's product
-#                                layer and both marks, and its page's footer carries the plotplot
-#                                band and the garden row of .brand/components.md with weeder's pill
-#                                current
+#                                layer and both marks, and its page on plotplot.ai has a footer
+#                                with the plotplot band and the garden row of .brand/components.md
+#                                with weeder's pill current
 #
 # One line per assertion: `ok - `, `not ok - ` or `unevaluable`, then the claim and what was seen.
 # `ok - ` is the TAP shape tend's verifier counts as a test; a bare `ok` it does not count.
@@ -683,19 +683,21 @@ check_f6() {
     ok "$claim: $layer/ at $TAG carries identity.md, colors.md, voice.md, assets/$BED-mark.svg and assets/$BED-mark-night.svg"
   fi
 
-  local page="$RUN_DIR/f6/index.html"
-  raw_read "index.html" "$page"
+  # Every bed's page lives on the garden's site, so it is the page as people see it today and
+  # not the pinned tag's.
+  local page="$RUN_DIR/f6/index.html" url="https://plotplot.ai/$BED/"
+  fetch "$url" "$page"
   status=$?
   case "$status" in
     0) ;;
-    1) not_ok "$claim: $TAG carries no index.html"; return ;;
-    *) unevaluable "$claim: the page's garden footer" "could not read index.html at $TAG from raw.githubusercontent.com"; return ;;
+    1) not_ok "$claim: there is no page at $url"; return ;;
+    *) unevaluable "$claim: the page's garden footer" "could not read $url"; return ;;
   esac
 
   local reference="$ROOT/.brand/components.md" footer="$RUN_DIR/f6/footer.html"
   fit_html_block "$page" '<footer class="gf"' '</footer>' > "$footer"
   if [ ! -s "$footer" ]; then
-    not_ok "$claim: index.html at $TAG carries no garden footer (<footer class=\"gf\">)"
+    not_ok "$claim: $url carries no garden footer (<footer class=\"gf\">)"
     return
   fi
 
