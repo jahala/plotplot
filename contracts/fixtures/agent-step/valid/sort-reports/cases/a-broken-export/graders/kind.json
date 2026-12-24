@@ -1,0 +1,11 @@
+{
+  "type": "schema",
+  "says": "the kind is fault",
+  "schema": {
+    "properties": {
+      "kind": {
+        "const": "fault"
+      }
+    }
+  }
+}

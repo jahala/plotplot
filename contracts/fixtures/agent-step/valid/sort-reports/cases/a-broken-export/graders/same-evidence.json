@@ -1,0 +1,9 @@
+{
+  "type": "agreement",
+  "says": "any two runs quote at least half the same sentences",
+  "of": "evidence",
+  "by": [
+    "quote"
+  ],
+  "at_least": 0.5
+}
