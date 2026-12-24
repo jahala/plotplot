@@ -33,7 +33,7 @@ if [ "$fail" -ne 0 ]; then
   exit 1
 fi
 
-if ! npx --no-install ajv compile -s "$schema" --spec=draft2020 -c ajv-formats >/dev/null 2>&1; then
+if ! node_modules/.bin/ajv compile -s "$schema" --spec=draft2020 -c ajv-formats >/dev/null 2>&1; then
   assert 1 "$schema itself compiles as a JSON Schema draft 2020-12 document"
   echo "manifest.test.sh: cannot continue with an invalid schema"
   exit 1
@@ -47,7 +47,7 @@ for f in "$fixdir"/*.garden.json; do
     invalid-*) continue ;;
   esac
   positive_count=$((positive_count + 1))
-  if npx --no-install ajv validate -s "$schema" -d "$f" --spec=draft2020 -c ajv-formats >/tmp/manifest-test-out.$$ 2>&1; then
+  if node_modules/.bin/ajv validate -s "$schema" -d "$f" --spec=draft2020 -c ajv-formats >/tmp/manifest-test-out.$$ 2>&1; then
     assert 0 "$base validates against the manifest schema"
   else
     assert 1 "$base validates against the manifest schema"
@@ -77,7 +77,7 @@ declare_negative() {
     assert 1 "$reason: fixture $file exists"
     return
   fi
-  if npx --no-install ajv validate -s "$schema" -d "$file" --spec=draft2020 -c ajv-formats >/dev/null 2>&1; then
+  if node_modules/.bin/ajv validate -s "$schema" -d "$file" --spec=draft2020 -c ajv-formats >/dev/null 2>&1; then
     assert 1 "$reason: $file is rejected by the manifest schema"
   else
     assert 0 "$reason: $file is rejected by the manifest schema"

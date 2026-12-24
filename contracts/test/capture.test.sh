@@ -19,7 +19,7 @@ assert() {
   if [ "$status" -eq 0 ]; then echo "ok - $*"; else echo "not ok - $*"; fail=1; fi
 }
 validates() {
-  npx --no-install ajv validate -s "$1" -d "$2" --spec=draft2020 -c ajv-formats >/dev/null 2>&1
+  node_modules/.bin/ajv validate -s "$1" -d "$2" --spec=draft2020 -c ajv-formats >/dev/null 2>&1
 }
 
 for name in $names; do
@@ -29,7 +29,7 @@ for name in $names; do
   [ -f "$page" ]; assert $? "$name: the page exists at $page"
   [ -f "$schema" ]; assert $? "$name: the schema exists at $schema"
   [ -f "$schema" ] || continue
-  npx --no-install ajv compile -s "$schema" --spec=draft2020 -c ajv-formats >/dev/null 2>&1
+  node_modules/.bin/ajv compile -s "$schema" --spec=draft2020 -c ajv-formats >/dev/null 2>&1
   assert $? "$name: the schema compiles as JSON Schema draft 2020-12"
 
   valid=0

@@ -12,7 +12,7 @@ on:
       - src/**
       - tests/**
       - contracts/**
-      - .github/workflows/stem.yml
+      - .github/workflows/**
   pull_request:
     paths:
       - Cargo.toml
@@ -20,7 +20,7 @@ on:
       - src/**
       - tests/**
       - contracts/**
-      - .github/workflows/stem.yml
+      - .github/workflows/**
 
 permissions:
   contents: read
@@ -33,6 +33,7 @@ jobs:
   gate:
     name: gate (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:

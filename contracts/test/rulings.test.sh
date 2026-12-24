@@ -17,11 +17,11 @@ assert() {
   if [ "$status" -eq 0 ]; then echo "ok - $*"; else echo "not ok - $*"; fail=1; fi
 }
 validates() {
-  npx --no-install ajv validate -s "$schema" -r "$ref" -d "$1" --spec=draft2020 -c ajv-formats >/dev/null 2>&1
+  node_modules/.bin/ajv validate -s "$schema" -r "$ref" -d "$1" --spec=draft2020 -c ajv-formats >/dev/null 2>&1
 }
 
 [ -f contracts/rulings.md ]; assert $? "rulings: the page exists"
-npx --no-install ajv compile -s "$schema" -r "$ref" --spec=draft2020 -c ajv-formats >/dev/null 2>&1
+node_modules/.bin/ajv compile -s "$schema" -r "$ref" --spec=draft2020 -c ajv-formats >/dev/null 2>&1
 assert $? "rulings: the schema compiles with the capture plan's ruling definition"
 
 valid=0

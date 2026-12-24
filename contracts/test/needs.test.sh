@@ -29,7 +29,7 @@ if [ "$fail" -ne 0 ]; then
   exit 1
 fi
 
-if ! npx --no-install ajv compile -s "$schema" --spec=draft2020 -c ajv-formats >/dev/null 2>&1; then
+if ! node_modules/.bin/ajv compile -s "$schema" --spec=draft2020 -c ajv-formats >/dev/null 2>&1; then
   assert 1 "$schema itself compiles as a JSON Schema draft 2020-12 document"
   echo "needs.test.sh: cannot continue with an invalid schema"
   exit 1
@@ -40,7 +40,7 @@ valid=0
 for f in "$fixdir"/valid-*.json; do
   [ -f "$f" ] || continue
   valid=$((valid + 1))
-  npx --no-install ajv validate -s "$schema" -d "$f" --spec=draft2020 -c ajv-formats >/dev/null 2>&1
+  node_modules/.bin/ajv validate -s "$schema" -d "$f" --spec=draft2020 -c ajv-formats >/dev/null 2>&1
   assert $? "$(basename "$f") validates against the needs schema"
 done
 [ "$valid" -ge 1 ]; assert $? "at least one valid needs fixture is present (found $valid)"
@@ -51,7 +51,7 @@ declare_negative() {
     assert 1 "$reason: fixture $file exists"
     return
   fi
-  if npx --no-install ajv validate -s "$schema" -d "$file" --spec=draft2020 -c ajv-formats >/dev/null 2>&1; then
+  if node_modules/.bin/ajv validate -s "$schema" -d "$file" --spec=draft2020 -c ajv-formats >/dev/null 2>&1; then
     assert 1 "$reason: $file is rejected by the needs schema"
   else
     assert 0 "$reason: $file is rejected by the needs schema"

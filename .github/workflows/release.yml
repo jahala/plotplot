@@ -25,6 +25,7 @@ jobs:
   versions:
     name: one version
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
 
@@ -48,6 +49,7 @@ jobs:
   package:
     name: the npm package's tests
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
       # A quoted glob, which node expands itself: Node 22 reads a directory argument as one
@@ -77,6 +79,7 @@ jobs:
             os: windows-latest
             cross: false
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     env:
       TARGET: ${{ matrix.target }}
       CROSS: ${{ matrix.cross }}
@@ -121,6 +124,7 @@ jobs:
     if: github.ref_type == 'tag'
     needs: [build, package]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     env:
@@ -159,6 +163,7 @@ jobs:
     if: github.ref_type == 'tag'
     needs: release
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     # Trusted publishing: npm takes this job's OIDC identity, so no token is stored here.
     permissions:
       contents: read

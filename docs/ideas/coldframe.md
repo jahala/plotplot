@@ -69,7 +69,7 @@ These are what coldframe never does. Each one gets a test that breaks it once.
 
 1. **It changes no project's tests, workflows, hooks or lock.** Its survey reports, and that is all.
 2. **It deletes only what it made or what a runner made, and it says which.**
-   - Runner files: logs, old versions and update leftovers inside `~/actions-runner-*`.
+   - Runner files: logs, old versions and update leftovers inside `~/runners/<repo>-<n>`.
    - Files a `run` scope created.
    - Nothing else, ever.
    - It uses `trash` by default. Deleting for good is the owner's stated exception (open question 1), and it is limited by code to runner-made files.

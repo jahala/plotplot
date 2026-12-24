@@ -29,7 +29,7 @@ if [ "$fail" -ne 0 ]; then
   exit 1
 fi
 
-if ! npx --no-install ajv compile -s "$schema" --spec=draft2020 -c ajv-formats >/dev/null 2>&1; then
+if ! node_modules/.bin/ajv compile -s "$schema" --spec=draft2020 -c ajv-formats >/dev/null 2>&1; then
   assert 1 "$schema itself compiles as a JSON Schema draft 2020-12 document"
   echo "adapter.test.sh: cannot continue with an invalid schema"
   exit 1
@@ -39,7 +39,7 @@ assert 0 "$schema itself compiles as a JSON Schema draft 2020-12 document"
 positives=0
 for file in "$fixdir"/valid*.json; do
   positives=$((positives + 1))
-  npx --no-install ajv validate -s "$schema" -d "$file" --spec=draft2020 -c ajv-formats >/dev/null 2>&1
+  node_modules/.bin/ajv validate -s "$schema" -d "$file" --spec=draft2020 -c ajv-formats >/dev/null 2>&1
   assert $? "$(basename "$file") validates against the adapter schema"
 done
 [ "$positives" -ge 1 ]; assert $? "at least one valid fixture (found $positives)"
@@ -50,7 +50,7 @@ done
 negatives=0
 for file in "$fixdir"/invalid-*.json; do
   negatives=$((negatives + 1))
-  if npx --no-install ajv validate -s "$schema" -d "$file" --spec=draft2020 -c ajv-formats >/dev/null 2>&1; then
+  if node_modules/.bin/ajv validate -s "$schema" -d "$file" --spec=draft2020 -c ajv-formats >/dev/null 2>&1; then
     assert 1 "$(basename "$file") is rejected by the adapter schema"
   else
     assert 0 "$(basename "$file") is rejected by the adapter schema"

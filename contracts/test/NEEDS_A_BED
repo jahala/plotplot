@@ -1,0 +1,13 @@
+# Tests that read another bed's checkout, run its tool, or fetch its files with a signed-in gh.
+# One per line: <test file> <what it needs>. CI runs every test that is not named here
+# (scripts/contracts-test.sh --alone), so a new test is covered the day it lands. These run on
+# a machine that has the beds, with a plain scripts/contracts-test.sh.
+delivery.test.sh        checkouts of tend and pleach (PLOTPLOT_TEND_SRC, PLOTPLOT_PLEACH_SRC)
+handback.test.sh        a checkout of umbel (PLOTPLOT_UMBEL_SRC), bun and tmux
+pins.test.sh            a gh that can read tend and pleach
+plan-text.test.sh       a gh that can read tend and pleach
+redaction.test.sh       a built stem (PLOTPLOT_REDACT_BIN, or plotplot on PATH)
+runner.test.sh          checkouts of umbel and pleach (PLOTPLOT_UMBEL_SRC, PLOTPLOT_PLEACH_SRC)
+seam.test.sh            tend and pleach on PATH
+spawn-refusal.test.sh   a checkout of umbel (PLOTPLOT_UMBEL_SRC)
+verdict.test.sh         pleach on PATH
