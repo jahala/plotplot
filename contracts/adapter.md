@@ -2,7 +2,7 @@
 
 The contract every mull adapter's manifest follows. mull owns its content. It sits beside the record contracts: a record says what one person said, what a page showed or what a number was, and the manifest says where it was read, how, and under what terms. mull reads the manifest before it runs the adapter (`contracts/protocol.md`), and readers use it to decide which records may count: glean scores a need only on sources that reach its people, and reports an audience no source reaches as a gap.
 
-Schema: `contracts/adapter.schema.json`. Fixtures: `contracts/fixtures/adapter/`, a stream adapter (`valid.json`), a generic forum adapter (`valid-forum.json`), a probe with a categorical metric (`valid-categories.json`), the same probe reading pages under one posture (`valid-reads-pages.json`), a discover adapter that names the adapter it feeds (`valid-feeds.json`), the same adapter naming the forum software it reads (`valid-engine.json`), and the stream adapter stating the source's posting rules (`valid-posting.json`), its volume (`valid-volume.json`) and where the source states its counts (`valid-counts.json`). Tests: `contracts/test/adapter.test.sh` here, and `test/contracts.test.ts` in mull, which pins these fixtures.
+Schema: `contracts/adapter.schema.json`. Fixtures: `contracts/fixtures/adapter/`, a stream adapter (`valid.json`), a generic forum adapter (`valid-forum.json`), a probe with a categorical metric (`valid-categories.json`), the same probe reading pages under one posture (`valid-reads-pages.json`), a discover adapter that names the adapter it feeds (`valid-feeds.json`), the same adapter naming the forum software it reads (`valid-engine.json`), and the stream adapter stating the source's posting rules (`valid-posting.json`), its volume (`valid-volume.json`) and where the source states its counts (`valid-counts.json`), and a forum adapter naming the setting that decides its channel (`valid-channel-from.json`). Tests: `contracts/test/adapter.test.sh` here, and `test/contracts.test.ts` in mull, which pins these fixtures.
 
 ## The shape
 
@@ -18,8 +18,9 @@ One JSON object per adapter, kept beside the adapter's program.
 | `kind` | yes | `discover`, `expand` or `stream` |
 | `emits` | yes | the record kinds it writes: `post`, `document`, `observation`, `subject`, `reaction`, `change`; empty for discover |
 | `reaches` | yes | `hosts` it may fetch from, whether it reads `files`, for a generic adapter `config_hosts`, the configuration property naming more hosts, and for an adapter that reads files `config_paths`, the configuration property naming the files or folders it may read |
-| `config` | yes, may be null | for a generic adapter, the JSON Schema its capture plan configuration must satisfy |
+| `config` | yes, may be null | for a generic adapter, the JSON Schema its capture plan configuration must satisfy; a setting's `default` states what the adapter's program does when the setting is left out (below) |
 | `channel` | for expand and stream | how it fills a record's `channel`, in a sentence |
+| `channel_from` | no | for expand and stream, the configuration properties that decide the channel, such as `["subreddit"]` (below) |
 | `feeds` | discover only, no | the expanding adapter that reads its found addresses, the configuration property they go into, and its own settings that carry over (below, Kinds) |
 | `engine` | no | for an adapter that reads a whole site of one forum software, that software, named as the forum-engine probe names it (`discourse`, `phpbb`), so a caller picks a site's reader by the engine the probe reported |
 | `targets` | no | the adapter whose posts this adapter's reactions and changes point at, when they are another adapter's, such as `github-issues` for an adapter that reads issue timelines; mull resolves each `target_address` among that adapter's posts. Left out, they point at the adapter's own posts. Only an adapter that emits `reaction` or `change` names it |
@@ -43,6 +44,19 @@ One JSON object per adapter, kept beside the adapter's program.
 - **stream** reads a channel over a window, with a cursor.
 
 One adapter has one kind. A source read two ways gets two adapters.
+
+### Settings and the channel
+
+A tool that proposes reads needs to see when two proposals name one place. `channel` says it in words a person reads; `channel_from` (optional) says it for a program.
+
+- Two plan entries for one adapter that are equal in every property `channel_from` names read the same channel, whatever their other settings say. `{"subreddit": "WFH"}` and `{"subreddit": "WFH", "limit": 50}` are one place under `["subreddit"]`.
+- One channel is not one read. A limit, a query or a forum within a board changes which posts a run keeps, so a caller that joins two entries still chooses which settings to run.
+- The list is empty when the adapter has one channel for every configuration, such as a site read as one community.
+- Left out, the settings do not decide the channel. The source's answers do, as when a search's hits each sit in a repository of their own.
+
+Every name in the list is a property of `config`. JSON Schema cannot compare the two, so mull's own tests hold it.
+
+A setting's `default` in the `config` schema is what the program does when the setting is left out, so an entry that gives a setting at its default is the same read as one that leaves it out. mull does not fill it in. A setting whose value depends on another when left out has no `default`, and its description says what happens.
 
 ### What a source carries
 

@@ -33,6 +33,10 @@
 #                                    with no writing call while main's workflow reports no
 #                                    garden job or is absent; then this repository's own
 #                                    table, unasserted
+#   scripts/fit/stem.sh status       `plotplot status` shows a question the real hedge holds in a
+#                                    temporary home's queue, with the command that answers it;
+#                                    says so when nothing waits; and answers 3 with nothing on
+#                                    stdout when hedge is not on PATH
 #
 # Exit 0 on pass, non-zero with a reason on failure. Every check builds the crate in release
 # mode once, then runs in a fresh temporary directory with HOME and CODEX_HOME pointed at a
@@ -2177,6 +2181,50 @@ check_doctor_live() {
 }
 
 # ---------------------------------------------------------------------------------------
+# status: the owner's queue, read through the real hedge
+# ---------------------------------------------------------------------------------------
+
+check_status() {
+  require hedge jq
+  build_stem
+
+  local tmp home out status digest
+  scratch
+  tmp="$SCRATCH_DIR"
+  home="$(make_home "$tmp")"
+  out="$tmp/status.out"
+
+  HOME="$home" "$STEM" status >"$out" 2>"$tmp/status.err" || { cat "$tmp/status.err" >&2; fail "status on an empty queue exited $?"; }
+  [ "$(cat "$out")" = "nothing waits for you" ] || { cat "$out" >&2; fail "an empty queue reads otherwise"; }
+  ok "an empty queue reads: nothing waits for you"
+
+  # The contracts' own question, asked for a day from now so hedge takes it as open.
+  jq --arg at "$(node -e 'console.log(new Date(Date.now()+864e5).toISOString().slice(0,19)+"Z")')" \
+    '.expires_at = $at | del(.asked_at)' \
+    "$ROOT/contracts/fixtures/request/valid-request-question.json" >"$tmp/request.json" \
+    || fail "could not date the request fixture"
+  HOME="$home" hedge ask <"$tmp/request.json" >"$tmp/ask.out" 2>&1 || { cat "$tmp/ask.out" >&2; fail "hedge did not take the question"; }
+  digest="$(HOME="$home" hedge list --json | jq -r '.shown[0].digest')"
+  [ "${#digest}" -eq 64 ] || fail "hedge lists no question after taking one"
+
+  HOME="$home" "$STEM" status >"$out" 2>"$tmp/status.err" || { cat "$tmp/status.err" >&2; fail "status with a question waiting exited $?"; }
+  grep -qF -- "$(jq -r .ask "$tmp/request.json")" "$out" || { cat "$out" >&2; fail "the question is not shown"; }
+  grep -qF -- "to answer: hedge answer ${digest:0:12} <" "$out" || { cat "$out" >&2; fail "the answer command is not shown"; }
+  ok "a question the real hedge holds is shown with the command that answers it"
+  HOME="$home" hedge draft "${digest:0:12}" no >"$tmp/draft.out" 2>&1 || { cat "$tmp/draft.out" >&2; fail "hedge does not know the question by the digest status shows"; }
+  ok "hedge finds the question by the digest status shows"
+
+  mkdir -p "$tmp/none"
+  HOME="$home" PATH="$tmp/none" "$STEM" status >"$out" 2>"$tmp/status.err"
+  status=$?
+  [ "$status" -eq 3 ] || fail "status without hedge exited $status, not 3"
+  [ ! -s "$out" ] || { cat "$out" >&2; fail "status without hedge said something about the queue"; }
+  ok "without hedge it answers 3 and claims nothing about the queue"
+
+  echo "stem.sh status: pass"
+}
+
+# ---------------------------------------------------------------------------------------
 
 case "${1:-}" in
   bundles) check_bundles ;;
@@ -2187,8 +2235,9 @@ case "${1:-}" in
   context) check_context ;;
   doctor-live) check_doctor_live ;;
   platform) check_platform ;;
+  status) check_status ;;
   *)
-    echo "usage: stem.sh {bundles | hook-faces | lock | check | init | context | doctor-live | platform}" >&2
+    echo "usage: stem.sh {bundles | hook-faces | lock | check | init | context | doctor-live | platform | status}" >&2
     exit 2
     ;;
 esac

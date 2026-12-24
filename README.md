@@ -30,6 +30,7 @@ binary with nothing to install at runtime.
 plotplot init [--harness claude,gemini,codex] [--beds a,b] [--profile minimal|full] [--lock <template>]
 plotplot doctor [--live]
 plotplot check [--strict] [--format sarif|table]
+plotplot status
 plotplot lock verify
 plotplot bundle build [claude|gemini|codex]
 plotplot receipt seal|verify|show
@@ -48,6 +49,8 @@ plotplot version
   one real session per harness and proves from the friction journal that each hook fired.
 - `check` runs every gate the manifests declare and returns one SARIF 2.1.0 log: exit 2 on a
   block, 3 when a gate could not run.
+- `status` shows what waits for you: each question in hedge's queue, when silence answers no,
+  and the command that answers it. Exit 3 when the queue could not be read.
 - `receipt seal` attaches an unsigned in-toto statement to a commit under
   `refs/notes/plotplot/receipts`; `verify` re-derives the subject digests from git.
 - `redact` replaces every secret on stdin with `[REDACTED]` before a bed writes it
