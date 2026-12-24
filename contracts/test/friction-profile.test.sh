@@ -134,9 +134,7 @@ while IFS= read -r line || [ -n "$line" ]; do
   case "$time_val" in
     *Z)
       assert 0 "line $line_no ($kind) time '$time_val' ends in Z"
-      stripped="${time_val%Z}"
-      stripped="${stripped%.*}"
-      if date -u -j -f "%Y-%m-%dT%H:%M:%S" "$stripped" "+%s" >/dev/null 2>&1; then
+      if jq -en --arg time "$time_val" '$time | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601' >/dev/null 2>&1; then
         assert 0 "line $line_no ($kind) time '$time_val' parses as a UTC timestamp"
       else
         assert 1 "line $line_no ($kind) time '$time_val' parses as a UTC timestamp"

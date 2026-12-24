@@ -11,7 +11,6 @@ lib="$repo_root/scripts/fit/lib.sh"
 
 fail=0
 
-put_away() { if command -v trash >/dev/null 2>&1; then trash "$@" 2>/dev/null || true; fi; }
 assert() {
   local status="$1"; shift
   if [ "$status" -eq 0 ]; then
@@ -34,6 +33,10 @@ source "$lib"
 work="$(mktemp -d "${TMPDIR:-/tmp}/plotplot-fit-runner-test.XXXXXX")"
 cleanup() { trash "$work" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
+# The library's scratch goes in a temp root of this test's own, so what another run leaves in
+# the shared one is never counted here.
+export TMPDIR="$work/tmp"
+mkdir -p "$TMPDIR"
 
 # --- build a fixture artifact with a known-good checksum -----------------------------
 pkg_dir="$work/pkg"
@@ -41,7 +44,7 @@ mkdir -p "$pkg_dir"
 marker_file="$work/ran.marker"
 cat >"$pkg_dir/fakejudge" <<EOF
 #!/usr/bin/env bash
-echo "ran" > "$marker_file"
+echo "ran" >> "$marker_file"
 echo "fakejudge-output: \$*"
 if command -v other-garden-tool >/dev/null 2>&1; then
   echo "LEAK: other-garden-tool is reachable on PATH" >&2
@@ -77,18 +80,32 @@ EOF
 chmod +x "$decoy_dir/other-garden-tool"
 export PATH="$decoy_dir:$PATH"
 
-scratch_snapshot() {
-  find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'plotplot-fit.*' 2>/dev/null | sort
+scratch() { find "$TMPDIR" -maxdepth 1 -name 'plotplot-fit.*' | sort; }
+runs() { grep -c '' "$marker_file" 2>/dev/null || true; }
+
+# What fit_discard_scratch promises: with trash on the machine nothing stays; without it the
+# scratch stays for the temp root to clear, and the run prints the path of every one it left.
+discarded() {
+  local output="$1" claim="$2" left dir silent=""
+  left="$(scratch)"
+  if command -v trash >/dev/null 2>&1; then
+    [ -z "$left" ]; assert $? "the fit runner leaves no scratch directory behind after $claim"
+  else
+    for dir in $left; do
+      case "$output" in *"leaving '$dir'"*) ;; *) silent="$silent $dir" ;; esac
+    done
+    [ -n "$left" ] && [ -z "$silent" ]
+    assert $? "with no trash on this machine, the fit runner names the scratch directory it leaves after $claim"
+    mkdir -p "$work/seen" && mv "$TMPDIR"/plotplot-fit.* "$work/seen/"
+  fi
 }
 
 # --- good run: correct checksum, must run the judge with a clean PATH ----------------
-put_away "$marker_file"
-before_good="$(scratch_snapshot)"
 good_output="$(fit_run "$good_lock" fakejudge fixture-test-platform fakejudge -- --probe 2>&1)"
 good_status=$?
 
 [ "$good_status" -eq 0 ]; assert $? "fit_run exits 0 on a checksum that matches (got $good_status)"
-[ -f "$marker_file" ]; assert $? "fit_run actually executed the fetched judge on a good checksum"
+[ "$(runs)" = 1 ]; assert $? "fit_run actually executed the fetched judge on a good checksum"
 case "$good_output" in
   *"fakejudge-output: --probe"*) assert 0 "the judge received its check arguments" ;;
   *) assert 1 "the judge received its check arguments (output: $good_output)" ;;
@@ -98,11 +115,9 @@ case "$good_output" in
   *) assert 0 "no other garden tool is reachable on PATH inside the fit runner" ;;
 esac
 
-after_good="$(scratch_snapshot)"
-[ "$before_good" = "$after_good" ]; assert $? "the fit runner leaves no new scratch directory behind after a good run"
+discarded "$good_output" "a good run"
 
 # --- bad run: wrong checksum, must refuse and never execute the judge ----------------
-put_away "$marker_file"
 bad_lock="$work/bad.lock"
 wrong_sha="$(printf '%s' "$good_sha" | tr '0-9a-f' '1-9a-f0')" # a different, still 64-hex value
 cat >"$bad_lock" <<EOF
@@ -116,19 +131,17 @@ url = "file://$artifact"
 sha256 = "$wrong_sha"
 EOF
 
-before_bad="$(scratch_snapshot)"
 bad_output="$(fit_run "$bad_lock" fakejudge fixture-test-platform fakejudge -- --probe 2>&1)"
 bad_status=$?
 
 [ "$bad_status" -ne 0 ]; assert $? "fit_run exits non-zero when the checksum does not match (got $bad_status)"
-[ ! -f "$marker_file" ]; assert $? "fit_run never executed the judge when the checksum did not match"
+[ "$(runs)" = 1 ]; assert $? "fit_run never executed the judge when the checksum did not match"
 case "$bad_output" in
   *"checksum mismatch"*) assert 0 "the failure names the checksum mismatch" ;;
   *) assert 1 "the failure names the checksum mismatch (output: $bad_output)" ;;
 esac
 
-after_bad="$(scratch_snapshot)"
-[ "$before_bad" = "$after_bad" ]; assert $? "the fit runner leaves no new scratch directory behind after a refused run"
+discarded "$bad_output" "a refused run"
 
 if [ "$fail" -eq 0 ]; then
   echo "fit-runner.test.sh: all assertions passed"
