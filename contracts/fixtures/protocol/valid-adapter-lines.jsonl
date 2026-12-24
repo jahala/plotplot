@@ -7,3 +7,7 @@
 {"type": "skipped", "address": "https://forum.example.org/t/exporting-invoices/412/reply", "reason": "robots-disallowed", "detail": "robots.txt disallows /t/*/reply for every agent"}
 {"type": "state", "cursor": {"since": "2026-10-26T00:00:00Z"}}
 {"type": "skipped", "address": "https://ukbusinessforums.example/", "reason": "moved", "detail": "answered 301 to https://www.ukbusinessforums.example/, a host this entry does not name"}
+{"type": "state", "cursor": {"to": "2026-12-01T00:00:00Z"}, "found": {"kept": 20, "total": 2120}}
+{"type": "state", "cursor": null, "found": {"kept": 30, "total": null}}
+{"type": "wait", "host": "api.stackexchange.com", "seconds": 10}
+{"type": "stop", "kind": "own-cap"}
