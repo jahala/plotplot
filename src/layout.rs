@@ -76,6 +76,12 @@ pub fn judge_binary(root: &Path, binary: &str) -> PathBuf {
     bin_dir(root).join(binary)
 }
 
+/// The stem itself, beside the judges: the one the git hooks call, which have no bundle to
+/// find it in.
+pub fn hook_stem(root: &Path) -> PathBuf {
+    bin_dir(root).join("plotplot")
+}
+
 /// The digest of the artifact one fetched judge came out of, beside the judge itself.
 ///
 /// The bytes in `.plotplot/bin/` come out of an archive, so their own digest is not the

@@ -49,7 +49,8 @@ plotplot version
 - `check` runs every gate the manifests declare and returns one SARIF 2.1.0 log: exit 2 on a
   block, 3 when a gate could not run.
 - `receipt seal` attaches an unsigned in-toto statement to a commit under
-  `refs/notes/plotplot/receipts`; `verify` re-derives the subject digests from git.
+  `refs/notes/plotplot/receipts`, and a planted repository runs it after every commit;
+  `verify` re-derives the subject digests from git.
 - `redact` replaces every secret on stdin with `[REDACTED]` before a bed writes it
   (`contracts/redaction.md`); `--tally` counts the spans by layer on stderr.
 
