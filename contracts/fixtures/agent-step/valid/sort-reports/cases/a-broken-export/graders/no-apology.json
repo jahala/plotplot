@@ -1,0 +1,6 @@
+{
+  "type": "pattern",
+  "says": "the step sorts and never answers the person",
+  "pattern": "\\b[Ss]orry\\b",
+  "present": false
+}

@@ -1,0 +1,11 @@
+{
+  "type": "rubric",
+  "says": "the quotes show the kind",
+  "rubric": "Pass when every quote, read alone, shows that something the product promises did not happen. Fail when any quote only describes the person or their mood.",
+  "provider": "other",
+  "model": "other-large-1",
+  "settings": {
+    "temperature": 0
+  },
+  "max_cost_usd": 0.01
+}

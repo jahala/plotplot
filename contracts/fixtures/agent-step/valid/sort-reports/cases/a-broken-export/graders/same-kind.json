@@ -1,0 +1,8 @@
+{
+  "type": "agreement",
+  "says": "every run gives the same kind",
+  "by": [
+    "kind"
+  ],
+  "at_least": 1
+}

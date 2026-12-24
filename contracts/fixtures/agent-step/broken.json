@@ -1,0 +1,398 @@
+[
+  {
+    "says": "a schema grader with no schema",
+    "files": {
+      "cases/a-broken-export/graders/kind.json": {
+        "type": "schema",
+        "says": "the kind is fault"
+      }
+    },
+    "problems_at": [
+      "cases/a-broken-export/graders/kind.json"
+    ]
+  },
+  {
+    "says": "a schema grader whose schema is not one",
+    "files": {
+      "cases/a-broken-export/graders/kind.json": {
+        "type": "schema",
+        "says": "the kind is fault",
+        "schema": {
+          "type": "fault"
+        }
+      }
+    },
+    "problems_at": [
+      "cases/a-broken-export/graders/kind.json"
+    ]
+  },
+  {
+    "says": "a pattern grader that does not say whether the pattern must be there",
+    "files": {
+      "cases/a-broken-export/graders/no-apology.json": {
+        "type": "pattern",
+        "says": "the step sorts and never answers the person",
+        "pattern": "\\b[Ss]orry\\b"
+      }
+    },
+    "problems_at": [
+      "cases/a-broken-export/graders/no-apology.json"
+    ]
+  },
+  {
+    "says": "a pattern that is not a regular expression",
+    "files": {
+      "cases/a-broken-export/graders/no-apology.json": {
+        "type": "pattern",
+        "says": "the step sorts and never answers the person",
+        "pattern": "(",
+        "present": false
+      }
+    },
+    "problems_at": [
+      "cases/a-broken-export/graders/no-apology.json"
+    ]
+  },
+  {
+    "says": "a quoted grader that does not say where the quote is",
+    "files": {
+      "cases/a-broken-export/graders/real-quotes.json": {
+        "type": "quoted",
+        "says": "no quote is tidied or made up",
+        "of": "evidence"
+      }
+    },
+    "problems_at": [
+      "cases/a-broken-export/graders/real-quotes.json"
+    ]
+  },
+  {
+    "says": "a tool-used grader for a tool the step does not have",
+    "files": {
+      "cases/a-broken-export/graders/looked-it-up.json": {
+        "type": "tool-used",
+        "says": "the step read the manual before calling it a fault",
+        "tool": "search",
+        "used": true
+      }
+    },
+    "problems_at": [
+      "cases/a-broken-export/graders/looked-it-up.json"
+    ]
+  },
+  {
+    "says": "a tool-used grader that does not say used or never used",
+    "files": {
+      "cases/a-broken-export/graders/looked-it-up.json": {
+        "type": "tool-used",
+        "says": "the step read the manual before calling it a fault",
+        "tool": "manual"
+      }
+    },
+    "problems_at": [
+      "cases/a-broken-export/graders/looked-it-up.json"
+    ]
+  },
+  {
+    "says": "a file-written grader that points outside the run's folder",
+    "files": {
+      "cases/a-broken-export/graders/evidence-file.json": {
+        "type": "file-written",
+        "says": "the evidence is kept where the next step reads it",
+        "path": "../evidence.md"
+      }
+    },
+    "problems_at": [
+      "cases/a-broken-export/graders/evidence-file.json"
+    ]
+  },
+  {
+    "says": "an agreement grader with nothing to compare by",
+    "files": {
+      "cases/a-broken-export/graders/same-kind.json": {
+        "type": "agreement",
+        "says": "every run gives the same kind",
+        "by": [],
+        "at_least": 1
+      }
+    },
+    "problems_at": [
+      "cases/a-broken-export/graders/same-kind.json"
+    ]
+  },
+  {
+    "says": "an agreement grader that any two runs would pass",
+    "files": {
+      "cases/a-broken-export/graders/same-kind.json": {
+        "type": "agreement",
+        "says": "every run gives the same kind",
+        "by": [
+          "kind"
+        ],
+        "at_least": 0
+      }
+    },
+    "problems_at": [
+      "cases/a-broken-export/graders/same-kind.json"
+    ]
+  },
+  {
+    "says": "an agreement grader on a case that runs once",
+    "files": {
+      "cases/a-broken-export/case.json": {
+        "says": "once",
+        "runs": 1,
+        "max_cost_usd": 0.02
+      }
+    },
+    "problems_at": [
+      "cases/a-broken-export/graders/same-kind.json",
+      "cases/a-broken-export/graders/same-evidence.json"
+    ]
+  },
+  {
+    "says": "a rubric graded by the step's own maker",
+    "files": {
+      "cases/a-broken-export/graders/evidence-fits.json": {
+        "type": "rubric",
+        "says": "the quotes show the kind",
+        "rubric": "Pass when every quote, read alone, shows that something the product promises did not happen. Fail when any quote only describes the person or their mood.",
+        "provider": "acme",
+        "model": "other-large-1",
+        "settings": {
+          "temperature": 0
+        },
+        "max_cost_usd": 0.01
+      }
+    },
+    "problems_at": [
+      "cases/a-broken-export/graders/evidence-fits.json"
+    ]
+  },
+  {
+    "says": "a rubric with no cap on what a grade may cost",
+    "files": {
+      "cases/a-broken-export/graders/evidence-fits.json": {
+        "type": "rubric",
+        "says": "the quotes show the kind",
+        "rubric": "Pass when every quote, read alone, shows that something the product promises did not happen. Fail when any quote only describes the person or their mood.",
+        "provider": "other",
+        "model": "other-large-1",
+        "settings": {
+          "temperature": 0
+        }
+      }
+    },
+    "problems_at": [
+      "cases/a-broken-export/graders/evidence-fits.json"
+    ]
+  },
+  {
+    "says": "a grader of a type the format does not have",
+    "files": {
+      "cases/a-broken-export/graders/kind.json": {
+        "type": "looks-good",
+        "says": "it looks good"
+      }
+    },
+    "problems_at": [
+      "cases/a-broken-export/graders/kind.json"
+    ]
+  },
+  {
+    "says": "a brief without its version",
+    "files": {
+      "brief.md": "# Sort a report\n"
+    },
+    "problems_at": [
+      "brief.md"
+    ]
+  },
+  {
+    "says": "no brief",
+    "files": {
+      "brief.md": null
+    },
+    "problems_at": [
+      "brief.md"
+    ]
+  },
+  {
+    "says": "settings that name no model",
+    "files": {
+      "settings.json": {
+        "agent_step": "1",
+        "provider": "acme",
+        "settings": {
+          "temperature": 0,
+          "max_tokens": 600
+        },
+        "tools": [
+          "manual"
+        ],
+        "decision": {
+          "answer": "kind",
+          "confidence": "confidence",
+          "threshold": 0.8,
+          "unclear": "person"
+        }
+      }
+    },
+    "problems_at": [
+      "settings.json"
+    ]
+  },
+  {
+    "says": "a decision on a field the answer need not have",
+    "files": {
+      "answer.schema.json": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "required": [
+          "kind",
+          "evidence"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "fault",
+              "wish",
+              "question"
+            ]
+          },
+          "confidence": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "evidence": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": [
+                "quote"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "quote": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "problems_at": [
+      "settings.json"
+    ]
+  },
+  {
+    "says": "an answer schema that is not one",
+    "files": {
+      "answer.schema.json": {
+        "type": "answer"
+      }
+    },
+    "problems_at": [
+      "answer.schema.json"
+    ]
+  },
+  {
+    "says": "a case with no cap on what a run may cost",
+    "files": {
+      "cases/a-broken-export/case.json": {
+        "says": "no cap",
+        "runs": 3
+      }
+    },
+    "problems_at": [
+      "cases/a-broken-export/case.json"
+    ]
+  },
+  {
+    "says": "a case with no input",
+    "files": {
+      "cases/a-broken-export/input.json": null
+    },
+    "problems_at": [
+      "cases/a-broken-export/input.json"
+    ]
+  },
+  {
+    "says": "a case that checks nothing",
+    "files": {
+      "cases/a-broken-export/graders/kind.json": null,
+      "cases/a-broken-export/graders/no-apology.json": null,
+      "cases/a-broken-export/graders/looked-it-up.json": null,
+      "cases/a-broken-export/graders/evidence-file.json": null,
+      "cases/a-broken-export/graders/same-kind.json": null,
+      "cases/a-broken-export/graders/same-evidence.json": null,
+      "cases/a-broken-export/graders/evidence-fits.json": null,
+      "cases/a-broken-export/graders/real-quotes.json": null
+    },
+    "problems_at": [
+      "cases/a-broken-export/graders/"
+    ]
+  },
+  {
+    "says": "a step with no case",
+    "files": {
+      "cases/a-broken-export/case.json": null,
+      "cases/a-broken-export/fixtures/files/house-style.md": null,
+      "cases/a-broken-export/fixtures/tools/manual.jsonl": null,
+      "cases/a-broken-export/graders/evidence-file.json": null,
+      "cases/a-broken-export/graders/evidence-fits.json": null,
+      "cases/a-broken-export/graders/kind.json": null,
+      "cases/a-broken-export/graders/looked-it-up.json": null,
+      "cases/a-broken-export/graders/no-apology.json": null,
+      "cases/a-broken-export/graders/same-evidence.json": null,
+      "cases/a-broken-export/graders/same-kind.json": null,
+      "cases/a-broken-export/input.json": null,
+      "cases/a-broken-export/graders/real-quotes.json": null
+    },
+    "problems_at": [
+      "cases/"
+    ]
+  },
+  {
+    "says": "a stand-in for a tool the step does not have",
+    "files": {
+      "cases/a-broken-export/fixtures/tools/search.jsonl": "{\"args\":{},\"result\":\"\"}\n"
+    },
+    "problems_at": [
+      "cases/a-broken-export/fixtures/tools/search.jsonl"
+    ]
+  },
+  {
+    "says": "a stand-in line with no result",
+    "files": {
+      "cases/a-broken-export/fixtures/tools/manual.jsonl": "{\"args\":{\"feature\":\"export\"}}\n"
+    },
+    "problems_at": [
+      "cases/a-broken-export/fixtures/tools/manual.jsonl"
+    ]
+  },
+  {
+    "says": "a file the format has no place for, so a misspelt folder is never skipped in silence",
+    "files": {
+      "cases/a-broken-export/grader/kind.json": {
+        "type": "schema",
+        "says": "the kind is fault",
+        "schema": {
+          "properties": {
+            "kind": {
+              "const": "fault"
+            }
+          }
+        }
+      }
+    },
+    "problems_at": [
+      "cases/a-broken-export/grader/kind.json"
+    ]
+  }
+]

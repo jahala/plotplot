@@ -1,0 +1,6 @@
+{
+  "type": "tool-used",
+  "says": "the step read the manual before calling it a fault",
+  "tool": "manual",
+  "used": true
+}
