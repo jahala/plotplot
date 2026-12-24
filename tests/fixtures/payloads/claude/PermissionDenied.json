@@ -12,5 +12,5 @@
     "content": "season = \"2026.09\"\n"
   },
   "tool_use_id": "toolu_01Ay8Fj4rWn6qLs3vTgP7dCk",
-  "reason": "plotplot: garden.lock is written by `plotplot lock update`, not by hand."
+  "reason": "plotplot: garden.lock holds the pinned judges."
 }

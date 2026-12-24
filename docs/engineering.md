@@ -8,7 +8,8 @@ Written 2026-09-24 from the project notes this page replaces. Recipes name real 
   gated on its exit code, `gh pr merge <n> --merge`. A ruleset on `master` requires the
   `garden` check; a direct push is refused. Never merge red; never chain a fallback after a
   failed check.
-- Run `npm test` before any landing that touches `contracts/`; it is not in CI. It runs every
+- Run `npm test` before any landing that touches `contracts/`; CI (`contracts.yml`) runs only
+  the tests that need no other bed. `npm test` runs every
   `contracts/test/*.test.sh` through `scripts/contracts-test.sh`: a red that
   `contracts/test/EXPECTED_RED` records does not fail it, any other red does, and a recorded
   test that turns green fails it until its line is removed.
@@ -42,7 +43,8 @@ each tool landing. Move `contracts/pins.json` in a pull request when a pinned re
   script, record the result on the bed's loop, land by pull request (the weeder 0.2.4 pin,
   2026-09-18, is the worked example).
 - **Release the stem.** Set the same version in `Cargo.toml` and `npm/package.json` and land
-  it; the owner pushes the tag `v<version>`. `.github/workflows/release.yml` builds five
+  it; the owner pushes the tag `plotplot-v<version>` (a plain `v<version>` is the brand's
+  and the contracts' tag, and starts no release). `.github/workflows/release.yml` builds five
   platforms, attaches each build and `SHA256SUMS` to the GitHub release, writes those digests
   into the npm package (`npm/checksums.js`), and publishes `plotplot` and `@plotplot/plotplot`
   by trusted publishing, each once. Publishing needs a trusted publisher for both names on

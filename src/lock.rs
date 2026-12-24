@@ -198,10 +198,7 @@ pub fn pinned_as(root: &Path, name: &str, judge: &Judge, platform: &str) -> Resu
         );
     }
     if let Some(package) = &judge.npm {
-        let path = layout::npm_prefix(root, name)
-            .join("node_modules")
-            .join(package)
-            .join("package.json");
+        let path = npm_package(root, name, package).join("package.json");
         let Some(json) = read_if_present(&path)? else {
             return Ok(Some(format!("npm has installed no {package}")));
         };
@@ -210,15 +207,15 @@ pub fn pinned_as(root: &Path, name: &str, judge: &Judge, platform: &str) -> Resu
             source,
         })?;
         let installed = document.get("version").and_then(Value::as_str);
-        return Ok(if installed == Some(judge.version.as_str()) {
-            None
-        } else {
-            Some(format!(
+        if installed != Some(judge.version.as_str()) {
+            return Ok(Some(format!(
                 "npm installed {package} {}, and the lock pins {}",
                 installed.unwrap_or("of no version"),
                 judge.version
-            ))
-        });
+            )));
+        }
+        let placed = layout::judge_binary(root, &cached_binary_name(root, name)?);
+        return Ok((!placed.is_file()).then(|| "no judge is placed".to_owned()));
     }
     if let Some(git) = &judge.git {
         let artifact_dir = layout::bed_artifact(root, name);
@@ -363,7 +360,12 @@ pub fn resolved(reports: &[JudgeReport]) -> bool {
     })
 }
 
-/// Which of the three ways a judge is pinned applies, and the result of taking it.
+/// The judge already placed when it is the one the lock pins, and otherwise the result of
+/// fetching it the way the lock says.
+///
+/// A judge that is placed and is another one means the lock moved (a bump, a rollback): it
+/// is stale, not suspect, and what the lock names now takes its place. Mismatch is what
+/// fetched bytes earn when they are not the bytes the lock pins.
 fn judge_state(
     root: &Path,
     name: &str,
@@ -371,6 +373,9 @@ fn judge_state(
     platform: &str,
     fetch: &dyn Fetch,
 ) -> Result<JudgeState> {
+    if pinned_as(root, name, judge, platform)?.is_none() {
+        return Ok(JudgeState::Verified);
+    }
     if !judge.platforms.is_empty() {
         return from_artifact(root, name, judge, platform, fetch);
     }
@@ -401,20 +406,6 @@ fn from_artifact(
         )));
     };
 
-    // What the judge is called on disk is what the cached manifest says, so a second run
-    // finds the file the first run placed even when that name is not the lock's key. A
-    // record that matches the lock and a judge beside it is the settled case. A record that
-    // differs is a lock that moved (a bump, a rollback): the judge on disk is stale, not
-    // suspect, and the bytes the lock now names are fetched and judged below. Mismatch is
-    // what fetched bytes earn when they are not the bytes the lock pins.
-    let placed = cached_binary_name(root, name)?;
-    if let Some(recorded) = read_if_present(&layout::judge_digest(root, &placed))?
-        && recorded.trim() == artifact.sha256
-        && layout::judge_binary(root, &placed).is_file()
-    {
-        return Ok(JudgeState::Verified);
-    }
-
     let bytes = fetch.fetch(&artifact.url)?;
     let digest = digest_of(&bytes);
     if digest != artifact.sha256 {
@@ -427,12 +418,7 @@ fn from_artifact(
     // The unpacked tree is the stem's own cache of one artifact; a previous artifact's files
     // must not survive beside the new one's.
     let artifact_dir = layout::bed_artifact(root, name);
-    if artifact_dir.is_dir() {
-        std::fs::remove_dir_all(&artifact_dir).map_err(|source| Error::Io {
-            path: artifact_dir.clone(),
-            source,
-        })?;
-    }
+    clear_dir(&artifact_dir)?;
     unpack(&bytes, &artifact.url, &artifact_dir)?;
     place(root, name, &artifact_dir, &digest)
 }
@@ -454,8 +440,7 @@ fn place(root: &Path, name: &str, artifact_dir: &Path, digest: &str) -> Result<J
         });
     }
 
-    let placed = layout::judge_binary(root, &binary);
-    make_parent(&placed)?;
+    let placed = vacated(root, &binary)?;
     std::fs::copy(&source, &placed).map_err(|source| Error::Io {
         path: placed.clone(),
         source,
@@ -475,11 +460,6 @@ fn place(root: &Path, name: &str, artifact_dir: &Path, digest: &str) -> Result<J
 /// A judge resolved through npm: install into a prefix of its own, then link its bin where
 /// the dispatcher and the git hooks look for a judge.
 fn from_npm(root: &Path, name: &str, judge: &Judge, package: &str) -> Result<JudgeState> {
-    let placed = cached_binary_name(root, name)?;
-    if layout::judge_binary(root, &placed).exists() {
-        return Ok(JudgeState::Verified);
-    }
-
     let prefix = layout::npm_prefix(root, name);
     make_dir(&prefix)?;
     let spec = format!("{package}@{}", judge.version);
@@ -504,8 +484,13 @@ fn from_npm(root: &Path, name: &str, judge: &Judge, package: &str) -> Result<Jud
             ),
         });
     }
+    place_npm(root, name, package)
+}
 
-    let package_root = prefix.join("node_modules").join(package);
+/// Link the bin of an installed npm package where a judge is looked for, and cache the
+/// manifest the package carries.
+fn place_npm(root: &Path, name: &str, package: &str) -> Result<JudgeState> {
+    let package_root = npm_package(root, name, package);
     let carried_at = package_root.join(layout::GARDEN_JSON);
     let carried = read_if_present(&carried_at)?;
     let binary = match &carried {
@@ -514,9 +499,7 @@ fn from_npm(root: &Path, name: &str, judge: &Judge, package: &str) -> Result<Jud
     };
 
     let target = npm_bin(&package_root, &binary, name)?;
-    let link = layout::judge_binary(root, &binary);
-    make_parent(&link)?;
-    symlink(&target, &link)?;
+    symlink(&target, &vacated(root, &binary)?)?;
 
     if let Some(json) = &carried {
         write_file(&layout::bed_manifest(root, name), json)?;
@@ -525,6 +508,13 @@ fn from_npm(root: &Path, name: &str, judge: &Judge, package: &str) -> Result<Jud
     Ok(JudgeState::Fetched {
         manifest: carried.is_some(),
     })
+}
+
+/// Where npm puts `package` inside the prefix of the judge it is installed for.
+fn npm_package(root: &Path, name: &str, package: &str) -> PathBuf {
+    layout::npm_prefix(root, name)
+        .join("node_modules")
+        .join(package)
 }
 
 /// The file an installed npm package offers as `binary`, from its own `package.json`.
@@ -578,20 +568,6 @@ fn npm_bin(package_root: &Path, binary: &str, name: &str) -> Result<PathBuf> {
 /// A judge pinned as a clone at a commit. There is no release artifact to checksum, so what
 /// stands in for the digest is the commit the clone is standing on.
 fn from_git(root: &Path, name: &str, git: &GitInstall) -> Result<JudgeState> {
-    let artifact_dir = layout::bed_artifact(root, name);
-    if artifact_dir.join(".git").exists() {
-        let head = git_at(&artifact_dir, &["rev-parse", "HEAD"])?;
-        let head = head.trim().to_owned();
-        return Ok(if head == git.rev {
-            JudgeState::Verified
-        } else {
-            JudgeState::Mismatch {
-                expected: git.rev.clone(),
-                actual: head,
-            }
-        });
-    }
-
     // The contracts already require a full commit sha, and this says so again where the
     // value is about to become an argument: a rev that could read as an option would make
     // git do something other than what the lock asked for.
@@ -603,17 +579,24 @@ fn from_git(root: &Path, name: &str, git: &GitInstall) -> Result<JudgeState> {
         });
     }
 
-    make_parent(&artifact_dir)?;
-    let into = artifact_dir.display().to_string();
+    // Cloned beside the clone it replaces and moved in once it stands on the pinned commit,
+    // so a commit the repository does not carry, or a clone cut short, leaves the old one.
+    let artifact_dir = layout::bed_artifact(root, name);
+    let incoming = artifact_dir.with_extension("incoming");
+    clear_dir(&incoming)?;
+    make_parent(&incoming)?;
+    let into = incoming.display().to_string();
     // `--` so a url that reads as an option is a url and nothing else.
     git_run(
         None,
         &["clone", "--quiet", "--", git.url.as_str(), into.as_str()],
     )?;
-    git_at(
-        &artifact_dir,
-        &["checkout", "--quiet", "--detach", &git.rev],
-    )?;
+    git_at(&incoming, &["checkout", "--quiet", "--detach", &git.rev])?;
+    clear_dir(&artifact_dir)?;
+    std::fs::rename(&incoming, &artifact_dir).map_err(|source| Error::Io {
+        path: artifact_dir.clone(),
+        source,
+    })?;
 
     let carried_at = artifact_dir.join(layout::GARDEN_JSON);
     let carried = read_if_present(&carried_at)?;
@@ -692,10 +675,6 @@ pub fn verify_face(
 /// tar's own unpacker is what writes the files, and it refuses an entry whose path would
 /// leave the destination, so a hostile tarball cannot write outside the planted tree.
 ///
-/// The destination is written over rather than emptied first: the garden deletes with
-/// `trash` and never with `rm`, and a re-fetch only happens once the record beside the judge
-/// is gone, which is a thing a person did on purpose.
-///
 /// # Errors
 ///
 /// [`Error::Archive`] naming the url when the format is one the stem does not unpack or the
@@ -759,6 +738,35 @@ fn cached_binary_name(root: &Path, name: &str) -> Result<String> {
     match read_if_present(&path)? {
         Some(json) => binary_named_by(&path, &json, name),
         None => Ok(name.to_owned()),
+    }
+}
+
+/// Where a judge named `binary` goes, with whatever was placed there before out of the way.
+///
+/// The judge before it may be a link into an npm prefix, which a copy would write through,
+/// and its digest record says nothing about the judge to come.
+fn vacated(root: &Path, binary: &str) -> Result<PathBuf> {
+    let placed = layout::judge_binary(root, binary);
+    make_parent(&placed)?;
+    for path in [&placed, &layout::judge_digest(root, binary)] {
+        gone(path, std::fs::remove_file(path))?;
+    }
+    Ok(placed)
+}
+
+/// Remove a directory the stem itself filled, when it is there.
+fn clear_dir(path: &Path) -> Result<()> {
+    gone(path, std::fs::remove_dir_all(path))
+}
+
+/// The outcome of a removal, where a path that was not there is a path that is gone.
+fn gone(path: &Path, removed: std::io::Result<()>) -> Result<()> {
+    match removed {
+        Err(source) if source.kind() != std::io::ErrorKind::NotFound => Err(Error::Io {
+            path: path.to_path_buf(),
+            source,
+        }),
+        _ => Ok(()),
     }
 }
 
@@ -1647,6 +1655,16 @@ mod verify_tests {
         assert!(said.contains(layout::GARDEN_LOCK), "{said}");
     }
 
+    #[test]
+    fn archives_are_told_from_the_binaries_the_lock_pins_directly() {
+        let into = tempfile::tempdir().expect("a temp dir");
+        let archive = tarball(&[("weeder", b"#!/bin/sh\n")]);
+        let unpacked = |url: &str| unpack(&archive, url, &into.path().join("artifact"));
+        assert!(unpacked("https://example.invalid/weeder-aarch64-apple-darwin.tar.gz").is_ok());
+        assert!(unpacked("https://example.invalid/weeder-aarch64-apple-darwin").is_err());
+        assert!(unpacked("https://example.invalid/weeder.exe").is_err());
+    }
+
     // ------------------------------------------------------------------ the git judge
 
     fn git(at: &Path, args: &[&str]) -> String {
@@ -1728,38 +1746,148 @@ mod verify_tests {
         assert_eq!(only(&again).state, JudgeState::Verified);
     }
 
+    /// A second commit in `at`, whose manifest declares another version.
+    fn next_commit(at: &Path) -> String {
+        let moved = weeder_manifest().replace("0.1.0", "0.2.0");
+        assert_ne!(moved, weeder_manifest(), "the second manifest differs");
+        std::fs::write(at.join(layout::GARDEN_JSON), moved).expect("the manifest");
+        git(at, &["add", layout::GARDEN_JSON]);
+        git(at, &["commit", "--quiet", "-m", "the next release"]);
+        git(at, &["rev-parse", "HEAD"]).trim().to_owned()
+    }
+
     #[test]
-    fn a_clone_standing_on_another_commit_is_a_mismatch() {
+    fn a_clone_on_another_commit_is_replaced_when_the_lock_moves() {
         let scratch = tempfile::tempdir().expect("a temp scratch");
         let source = scratch.path().join("origin");
         let first = origin(&source);
+        let url = source.display().to_string();
         let root = tempfile::tempdir().expect("a temp root");
-        verify(
-            root.path(),
-            &git_lock(&source.display().to_string(), &first),
-            PLATFORM,
-            &FromMap::serving(URL, Vec::new()),
-        )
-        .expect("the first clone");
+        let fetcher = FromMap::serving(URL, Vec::new());
+        verify(root.path(), &git_lock(&url, &first), PLATFORM, &fetcher).expect("the first clone");
 
-        let wanted = "0".repeat(40);
-        let reports = verify(
-            root.path(),
-            &git_lock(&source.display().to_string(), &wanted),
-            PLATFORM,
-            &FromMap::serving(URL, Vec::new()),
+        let second = next_commit(&source);
+        let moved = git_lock(&url, &second);
+        let reports = verify(root.path(), &moved, PLATFORM, &fetcher).expect("the lock moved");
+        assert_eq!(only(&reports).state, JudgeState::Fetched { manifest: true });
+        let clone = layout::bed_artifact(root.path(), "weeder");
+        assert_eq!(git(&clone, &["rev-parse", "HEAD"]).trim(), second);
+        assert!(
+            std::fs::read_to_string(layout::bed_manifest(root.path(), "weeder"))
+                .expect("the cached manifest")
+                .contains("0.2.0"),
+            "the manifest cached is the new commit's"
+        );
+        let again = verify(root.path(), &moved, PLATFORM, &fetcher).expect("the second verify");
+        assert_eq!(only(&again).state, JudgeState::Verified);
+    }
+
+    #[test]
+    fn a_commit_the_repository_does_not_carry_is_refused_and_the_old_clone_stays() {
+        let scratch = tempfile::tempdir().expect("a temp scratch");
+        let source = scratch.path().join("origin");
+        let first = origin(&source);
+        let url = source.display().to_string();
+        let root = tempfile::tempdir().expect("a temp root");
+        let fetcher = FromMap::serving(URL, Vec::new());
+        verify(root.path(), &git_lock(&url, &first), PLATFORM, &fetcher).expect("the first clone");
+
+        let absent = git_lock(&url, &"0".repeat(40));
+        // Twice, because what the first refusal leaves behind must not block the second.
+        for _ in 0..2 {
+            let refused = verify(root.path(), &absent, PLATFORM, &fetcher)
+                .expect_err("no repository carries the zero commit");
+            assert!(matches!(refused, Error::Git { .. }), "{refused}");
+        }
+        let clone = layout::bed_artifact(root.path(), "weeder");
+        assert_eq!(git(&clone, &["rev-parse", "HEAD"]).trim(), first);
+    }
+
+    // ------------------------------------------------------------------ the npm judge
+
+    /// A judge npm resolves from a folder on this machine, so no registry is asked.
+    fn npm_lock(package: &Path, version: &str) -> Lock {
+        let mut lock = git_lock("", "");
+        let judge = lock.judges.get_mut("weeder").expect("the judge");
+        judge.git = None;
+        judge.npm = Some("@plotplot/weeder".to_owned());
+        judge.version = version.to_owned();
+        std::fs::create_dir_all(package).expect("the package");
+        std::fs::write(
+            package.join("package.json"),
+            format!(
+                "{{\"name\": \"@plotplot/weeder\", \"version\": \"{version}\", \"bin\": \"weeder.js\"}}\n"
+            ),
         )
-        .expect("a report");
-        assert_eq!(
-            only(&reports).state,
-            JudgeState::Mismatch {
-                expected: wanted,
-                actual: first,
-            }
+        .expect("package.json");
+        std::fs::write(
+            package.join("weeder.js"),
+            format!("#!/usr/bin/env node\nconsole.log('{version}');\n"),
+        )
+        .expect("the bin");
+        lock
+    }
+
+    /// Put `package` where npm would have, and link its bin the way a first verify does.
+    fn installed(root: &Path, package: &Path) {
+        let at = layout::npm_prefix(root, "weeder").join("node_modules/@plotplot/weeder");
+        std::fs::create_dir_all(&at).expect("the installed package");
+        for file in ["package.json", "weeder.js"] {
+            std::fs::copy(package.join(file), at.join(file)).expect("a package file");
+        }
+        place_npm(root, "weeder", "@plotplot/weeder").expect("the bin is linked");
+    }
+
+    #[test]
+    fn an_npm_judge_is_settled_only_at_the_version_the_lock_pins() {
+        let scratch = tempfile::tempdir().expect("a temp scratch");
+        let root = tempfile::tempdir().expect("a temp root");
+        let (old, new) = (scratch.path().join("old"), scratch.path().join("new"));
+        let first = npm_lock(&old, "1.0.0");
+        let second = npm_lock(&new, "2.0.0");
+        let pinned = |lock: &Lock| {
+            pinned_as(root.path(), "weeder", &lock.judges["weeder"], PLATFORM).expect("an answer")
+        };
+
+        installed(root.path(), &old);
+        assert_eq!(pinned(&first), None);
+        let fetcher = FromMap::serving(URL, Vec::new());
+        let reports = verify(root.path(), &first, PLATFORM, &fetcher).expect("a settled judge");
+        assert_eq!(only(&reports).state, JudgeState::Verified);
+        assert!(
+            pinned(&second).is_some(),
+            "a binary on disk is not the version the lock moved to"
+        );
+
+        // The link is already there from the version before, and is replaced.
+        installed(root.path(), &new);
+        assert_eq!(pinned(&second), None);
+
+        std::fs::remove_file(layout::judge_binary(root.path(), "weeder")).expect("the link");
+        assert!(
+            pinned(&second).is_some(),
+            "an installed package whose bin nothing links to is not a judge placed"
         );
     }
 
     // ------------------------------------------------------- what a lock says is placed
+
+    #[test]
+    fn a_judges_file_name_comes_from_its_manifest_and_falls_back_to_the_lock_key() {
+        let root = tempfile::tempdir().expect("a temp root");
+        let named = |name: &str| cached_binary_name(root.path(), name).expect("a name");
+        assert_eq!(named("weeder"), "weeder", "no manifest is cached yet");
+
+        let mut manifest: Value = serde_json::from_str(&weeder_manifest()).expect("the manifest");
+        manifest["install"]["binary_name"] = "weeder-cli".into();
+        write_file(
+            &layout::bed_manifest(root.path(), "weeder"),
+            &manifest.to_string(),
+        )
+        .expect("a cached manifest");
+        assert_eq!(named("weeder"), "weeder-cli");
+        assert_eq!(named("tilth"), "tilth");
+    }
 
     #[test]
     fn an_artifact_judge_is_pinned_as_placed_only_by_its_own_digest_record() {
@@ -1825,6 +1953,9 @@ mod verify_tests {
             .join("node_modules/@plotplot/tend/package.json");
         std::fs::create_dir_all(package_json.parent().expect("a parent")).expect("the package");
         std::fs::write(&package_json, "{\"version\": \"1.0.0\"}\n").expect("package.json");
+        let binary = layout::judge_binary(root.path(), "tend");
+        std::fs::create_dir_all(binary.parent().expect("a parent")).expect("the bin directory");
+        std::fs::write(&binary, "").expect("the judge");
         let judge = |version: &str| Judge {
             version: version.to_owned(),
             npm: Some("@plotplot/tend".to_owned()),

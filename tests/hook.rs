@@ -385,6 +385,65 @@ fn a_refused_write_to_a_stem_owned_path_carries_that_path_and_its_rule() {
     );
 }
 
+/// A session that moved into `src/` still stands in the same planted repository: its beds are
+/// asked, the paths only the stem writes stay refused, and nothing is written beside `src/`.
+#[test]
+fn a_session_in_a_subdirectory_is_held_by_the_same_boundary() {
+    let temp = tempfile::tempdir().expect("a temporary root");
+    let root = temp.path();
+    let deep = root.join("src/deep");
+    fs::create_dir_all(root.join(".git")).expect("the checkout's .git");
+    fs::create_dir_all(&deep).expect("a subdirectory");
+    let from_deep = |tool: &str, input: Value| {
+        variant("claude", "PreToolUse", |payload| {
+            payload["cwd"] = Value::String(deep.display().to_string());
+            payload["tool_name"] = Value::String(tool.to_owned());
+            payload["tool_input"] = input;
+        })
+    };
+
+    for (tool, input, code) in [
+        (
+            "Write",
+            serde_json::json!({"file_path": root.join("garden.lock")}),
+            2,
+        ),
+        (
+            "Bash",
+            serde_json::json!({"command": "echo x > ../../garden.lock"}),
+            2,
+        ),
+        (
+            "Write",
+            serde_json::json!({"file_path": deep.join("garden.lock")}),
+            0,
+        ),
+    ] {
+        plotplot(&deep)
+            .args(["hook", "claude", "PreToolUse"])
+            .write_stdin(from_deep(tool, input))
+            .assert()
+            .code(code);
+    }
+    assert_eq!(denied_lines(root).len(), 2, "{:#?}", journal_lines(root));
+    assert!(
+        !deep.join(".plotplot").exists(),
+        "state written beside src/"
+    );
+
+    plant(
+        root,
+        "refuser",
+        &[("claude", &["PreToolUse"])],
+        "echo no >&2; exit 2",
+    );
+    plotplot(&deep)
+        .args(["hook", "claude", "PreToolUse"])
+        .write_stdin(from_deep("Read", serde_json::json!({"file_path": "a.rs"})))
+        .assert()
+        .code(2);
+}
+
 /// What tells the two blindfolded refusals apart on the wire. The sentences themselves are
 /// the deny list's own contract and are pinned there, word for word, by its unit tests.
 const CANNOT_JUDGE: &str = "cannot judge the target of a write";

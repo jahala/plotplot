@@ -8,6 +8,14 @@ license = "MIT"
 repository = "https://github.com/jahala/plotplot"
 build = "build.rs"
 
+# Line numbers in a backtrace and nothing more, and an optimised digest: the tests copy and
+# hash the whole debug binary for every planted fixture.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package.sha2]
+opt-level = 3
+
 [lib]
 name = "plotplot"
 path = "src/lib.rs"

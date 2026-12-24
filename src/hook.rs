@@ -23,6 +23,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
 use crate::bed::Bed;
+use crate::checkout::Checkout;
 use crate::cli::HookArgs;
 use crate::deny;
 use crate::friction::{self, SystemClock};
@@ -154,7 +155,7 @@ fn judge(
     payload_json: &str,
     payload: &Payload,
 ) -> (Dispatch, Option<deny::Rule>) {
-    let (decision, rule) = deny::decide_with_rule(payload);
+    let (decision, rule) = deny::decide(payload, &Checkout::of(root, payload));
     if let Answer::Deny { reason } | Answer::Block { reason } | Answer::Cannot { reason } =
         &decision
     {

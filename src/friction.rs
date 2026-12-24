@@ -19,17 +19,20 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
-use std::path::{Component, Path, PathBuf};
+use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
+use crate::checkout::{Checkout, RepoPath};
 use crate::cli::{FrictionArgs, FrictionFace};
 use crate::error::{Error, Result};
 use crate::harness::{Harness, Payload, parse_payload};
 use crate::layout;
+use crate::shell::{Script, unquote};
+use crate::tool::{bare_tool_name, input_paths, shell_command};
 
 /// `event.name` on every record this emitter writes.
 pub const EVENT_NAME: &str = "plotplot.friction";
@@ -338,192 +341,6 @@ pub fn usage_tokens(payload: &Payload) -> (Option<u64>, Option<u64>) {
 // reading a payload
 // ---------------------------------------------------------------------------------------
 
-/// The shell command behind a vendor's shell tool, when this payload is one.
-///
-/// Claude's `Bash`, Gemini's `run_shell_command` and Codex's `shell`. Codex passes an argv
-/// array; `["bash", "-lc", "<script>"]` is unwrapped to the script, because the script is
-/// what a rule reads.
-pub fn shell_command(payload: &Payload) -> Option<String> {
-    if !is_shell_tool(payload.harness, payload.tool_name.as_deref()?) {
-        return None;
-    }
-    let command = payload.tool_input.as_ref()?.get("command")?;
-    if let Some(text) = command.as_str() {
-        return Some(text.to_owned());
-    }
-    let words: Vec<&str> = command
-        .as_array()?
-        .iter()
-        .filter_map(Value::as_str)
-        .collect();
-    match words.split_first() {
-        Some((shell, rest))
-            if matches!(*shell, "bash" | "sh" | "zsh")
-                && rest
-                    .first()
-                    .is_some_and(|flag| flag.starts_with('-') && flag.contains('c')) =>
-        {
-            rest.get(1).map(|script| (*script).to_owned())
-        }
-        Some(_) => Some(words.join(" ")),
-        None => None,
-    }
-}
-
-/// Whether this vendor calls its shell tool by this name.
-///
-/// Codex has two names for one tool: its hook documentation shows `shell` with an argv
-/// array, and the installed 0.133.0 sends `Bash` with the script as one string (captured
-/// from a live session on 2026-09-09; `tests/fixtures/payloads/codex/bash-PreToolUse.json`).
-/// Both are read, because a shell call the stem does not recognise is a hard limit that
-/// never fires.
-pub fn is_shell_tool(harness: Harness, tool: &str) -> bool {
-    matches!(
-        (harness, tool),
-        (Harness::Claude, "Bash")
-            | (Harness::Gemini, "run_shell_command")
-            | (Harness::Codex, "shell" | "Bash")
-    )
-}
-
-/// A tool name with an MCP prefix removed: `mcp__tilth__tilth_read` reads as `tilth_read`.
-pub fn bare_tool_name(tool: &str) -> &str {
-    let Some(rest) = tool.strip_prefix("mcp__") else {
-        return tool;
-    };
-    match rest.rsplit("__").next() {
-        Some(bare) if !bare.is_empty() => bare,
-        _ => tool,
-    }
-}
-
-/// A shell command as tokens, whitespace separating words and `;|&<>` forming their own.
-///
-/// Quoting is deliberately not interpreted: the rules that read these tokens match a flag or
-/// a path by the token it is, and a quoted `--no-verify` is still a `--no-verify`.
-pub fn shell_tokens(command: &str) -> Vec<String> {
-    let mut tokens = Vec::new();
-    let mut word = String::new();
-    let mut operator = String::new();
-    for character in command.chars() {
-        let is_operator = matches!(character, ';' | '|' | '&' | '<' | '>');
-        if !is_operator && !operator.is_empty() {
-            tokens.push(std::mem::take(&mut operator));
-        }
-        if character.is_whitespace() {
-            if !word.is_empty() {
-                tokens.push(std::mem::take(&mut word));
-            }
-        } else if is_operator {
-            if !word.is_empty() {
-                tokens.push(std::mem::take(&mut word));
-            }
-            operator.push(character);
-        } else {
-            word.push(character);
-        }
-    }
-    for last in [word, operator] {
-        if !last.is_empty() {
-            tokens.push(last);
-        }
-    }
-    tokens
-}
-
-/// The tokens of one command, split at the operators that end a command.
-pub fn shell_segments(tokens: &[String]) -> Vec<&[String]> {
-    tokens
-        .split(|token| matches!(token.as_str(), ";" | "|" | "||" | "&" | "&&"))
-        .filter(|segment| !segment.is_empty())
-        .collect()
-}
-
-/// A token with one layer of surrounding quotes removed, for a path written `"like this"`.
-pub fn unquote(token: &str) -> &str {
-    for quote in ['"', '\''] {
-        if let Some(inner) = token
-            .strip_prefix(quote)
-            .and_then(|t| t.strip_suffix(quote))
-        {
-            return inner;
-        }
-    }
-    token.trim_matches(['"', '\''])
-}
-
-/// Every path a tool input names, under the keys the three vendors and tilth use.
-pub fn input_paths(input: &Value) -> Vec<String> {
-    let mut paths = Vec::new();
-    for key in ["file_path", "absolute_path", "path", "filePath"] {
-        if let Some(text) = input.get(key).and_then(Value::as_str) {
-            paths.push(text.to_owned());
-        }
-    }
-    if let Some(list) = input.get("paths").and_then(Value::as_array) {
-        paths.extend(list.iter().filter_map(Value::as_str).map(str::to_owned));
-    }
-    if let Some(patch) = input.get("patch").and_then(Value::as_str) {
-        paths.extend(patch_paths(patch));
-    }
-    paths.sort();
-    paths.dedup();
-    paths
-}
-
-/// The files a Codex `apply_patch` names, from its `*** … File:` lines and nothing else.
-pub fn patch_paths(patch: &str) -> Vec<String> {
-    patch
-        .lines()
-        .filter_map(|line| {
-            let rest = line.strip_prefix("*** ")?;
-            for verb in ["Update File:", "Add File:", "Delete File:"] {
-                if let Some(path) = rest.strip_prefix(verb) {
-                    return Some(path.trim().to_owned());
-                }
-            }
-            None
-        })
-        .collect()
-}
-
-/// A path as the ledger records it: relative to `base`, or outside the repository.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum RepoPath {
-    /// Inside `base`, forward-slash separated, never absolute.
-    Inside(String),
-    /// Outside `base`. The value is never recorded, only that it was outside.
-    Outside,
-}
-
-/// Make a path the ledger can record, against the payload's own working directory.
-pub fn repo_path(base: &Path, raw: &str) -> RepoPath {
-    let path = Path::new(raw);
-    let relative = if path.is_absolute() {
-        match path.strip_prefix(base) {
-            Ok(relative) => relative,
-            Err(_) => return RepoPath::Outside,
-        }
-    } else {
-        path
-    };
-
-    let mut parts: Vec<String> = Vec::new();
-    for component in relative.components() {
-        match component {
-            Component::Normal(part) => parts.push(part.to_string_lossy().into_owned()),
-            Component::CurDir => {}
-            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
-                return RepoPath::Outside;
-            }
-        }
-    }
-    if parts.is_empty() {
-        return RepoPath::Outside;
-    }
-    RepoPath::Inside(parts.join("/"))
-}
-
 /// What a repo-relative path is, per the profile's five kinds.
 pub fn path_kind(relative: &str) -> PathKind {
     let segments: Vec<&str> = relative.split('/').collect();
@@ -604,7 +421,7 @@ enum Action {
 /// Everything every record on this payload shares.
 struct Envelope<'a> {
     payload: &'a Payload,
-    base: PathBuf,
+    checkout: &'a Checkout,
     conversation: String,
 }
 
@@ -653,15 +470,15 @@ impl Envelope<'_> {
 /// The records one payload earns, given what the session has done so far.
 ///
 /// Pure over its arguments: it reads the payload and the state, updates the state, and
-/// returns records whose `time` [`emit`] fills in. `root` is the repository root, used as the
-/// base for making paths relative when the payload names no working directory of its own.
-pub fn derive(root: &Path, payload: &Payload, state: &mut SessionState) -> Vec<Record> {
+/// returns records whose `time` [`emit`] fills in. `checkout` is where the session stands, which
+/// every path is made relative to.
+pub fn derive(checkout: &Checkout, payload: &Payload, state: &mut SessionState) -> Vec<Record> {
     let Some(conversation) = payload.session_id.clone() else {
         return Vec::new();
     };
     let envelope = Envelope {
         payload,
-        base: payload.cwd.clone().unwrap_or_else(|| root.to_path_buf()),
+        checkout,
         conversation,
     };
     let harness = payload.harness;
@@ -767,7 +584,7 @@ fn repeated_paths(
 ) -> Vec<Record> {
     let mut records = Vec::new();
     for raw in paths {
-        let path = repo_path(&envelope.base, &raw);
+        let path = envelope.checkout.place(&raw);
         let key = match &path {
             RepoPath::Inside(relative) => relative.clone(),
             RepoPath::Outside => hex::encode(Sha256::digest(raw.as_bytes())),
@@ -811,7 +628,7 @@ fn session_ended(envelope: &Envelope) -> Record {
 /// The record with the first path its tool names, when the tool names one.
 fn first_path(envelope: &Envelope, record: Record) -> Record {
     match tool_paths(envelope.payload).first() {
-        Some(raw) => envelope.with_path(record, &repo_path(&envelope.base, raw)),
+        Some(raw) => envelope.with_path(record, &envelope.checkout.place(raw)),
         None => record,
     }
 }
@@ -819,12 +636,13 @@ fn first_path(envelope: &Envelope, record: Record) -> Record {
 /// Every path this payload's tool names, whether through its input or its command.
 fn tool_paths(payload: &Payload) -> Vec<String> {
     if let Some(command) = shell_command(payload) {
-        let tokens = shell_tokens(&command);
-        let mut paths = redirection_targets(&tokens);
-        if paths.is_empty() {
-            paths = read_targets(&tokens);
-        }
-        return paths;
+        let script = Script::read(&command);
+        let written = script.written();
+        return if written.is_empty() {
+            read_targets(&script)
+        } else {
+            written
+        };
     }
     input_paths_of(payload)
 }
@@ -918,24 +736,20 @@ fn action(payload: &Payload) -> Action {
 
 /// What a shell command did: run tests, search, or read files.
 fn command_action(command: &str) -> Action {
-    let tokens = shell_tokens(command);
-    let segments = shell_segments(&tokens);
+    let script = Script::read(command);
+    let commands = script.commands();
 
-    for segment in &segments {
-        if let Some(runner) = test_runner(segment) {
-            return Action::Test(runner);
-        }
+    if let Some(runner) = commands.iter().find_map(|words| test_runner(words)) {
+        return Action::Test(runner);
     }
-    for segment in &segments {
-        if segment.first().map(String::as_str) == Some("rg") {
-            return Action::Search;
-        }
+    if commands.iter().any(|words| words.first() == Some(&"rg")) {
+        return Action::Search;
     }
     // A command that writes is not a read, whatever it reads from: `cat > file` is a write.
-    if !redirection_targets(&tokens).is_empty() {
+    if !script.written().is_empty() {
         return Action::Nothing;
     }
-    let paths = read_targets(&tokens);
+    let paths = read_targets(&script);
     if paths.is_empty() {
         Action::Nothing
     } else {
@@ -943,9 +757,8 @@ fn command_action(command: &str) -> Action {
     }
 }
 
-/// The test runner a command segment starts with, as the key the session counts it by.
-fn test_runner(segment: &[String]) -> Option<String> {
-    let words: Vec<&str> = segment.iter().map(String::as_str).collect();
+/// The test runner a command starts with, as the key the session counts it by.
+fn test_runner(words: &[&str]) -> Option<String> {
     TEST_RUNNERS
         .iter()
         .find(|runner| words.starts_with(runner))
@@ -953,20 +766,20 @@ fn test_runner(segment: &[String]) -> Option<String> {
 }
 
 /// The files a command reads with `cat` or `sed -n`.
-fn read_targets(tokens: &[String]) -> Vec<String> {
+fn read_targets(script: &Script) -> Vec<String> {
     let mut paths = Vec::new();
-    for segment in shell_segments(tokens) {
-        let Some((command, arguments)) = segment.split_first() else {
+    for words in script.commands() {
+        let Some((command, arguments)) = words.split_first() else {
             continue;
         };
-        match command.as_str() {
+        match *command {
             "cat" => paths.extend(
                 arguments
                     .iter()
                     .filter(|argument| !argument.starts_with('-'))
                     .map(|argument| unquote(argument).to_owned()),
             ),
-            "sed" if arguments.iter().any(|argument| argument == "-n") => {
+            "sed" if arguments.contains(&"-n") => {
                 if let Some(path) = arguments.last() {
                     if !path.starts_with('-') {
                         paths.push(unquote(path).to_owned());
@@ -974,26 +787,6 @@ fn read_targets(tokens: &[String]) -> Vec<String> {
                 }
             }
             _ => {}
-        }
-    }
-    paths
-}
-
-/// The files a command writes through `>`, `>>` or `tee`.
-pub fn redirection_targets(tokens: &[String]) -> Vec<String> {
-    let mut paths = Vec::new();
-    for (index, token) in tokens.iter().enumerate() {
-        let target = match token.as_str() {
-            ">" | ">>" => tokens.get(index + 1),
-            "tee" => tokens[index + 1..]
-                .iter()
-                .find(|argument| !argument.starts_with('-')),
-            _ => None,
-        };
-        if let Some(target) = target {
-            if !matches!(target.as_str(), ";" | "|" | "||" | "&" | "&&" | "<" | ">") {
-                paths.push(unquote(target).to_owned());
-            }
         }
     }
     paths
@@ -1019,7 +812,7 @@ pub fn emit(root: &Path, payload: &Payload, now: &dyn Now) -> Result<usize> {
 
     let state_path = layout::friction_state(root, session);
     let mut state = read_state(&state_path)?;
-    let records = derive(root, payload, &mut state);
+    let records = derive(&Checkout::of(root, payload), payload, &mut state);
     append(root, &records, &time, &month)?;
 
     if payload.event == payload.harness.session_end_event() {
@@ -1068,7 +861,7 @@ pub fn unrecorded_reason(payload: &Payload) -> Option<String> {
 pub fn emit_denied(root: &Path, payload: &Payload, rule: &str, now: &dyn Now) -> Result<usize> {
     let time = now.rfc3339_utc();
     let month = month_of(&time)?;
-    let records = derive_denied(root, payload, rule);
+    let records = derive_denied(&Checkout::of(root, payload), payload, rule);
     append(root, &records, &time, &month)?;
     Ok(records.len())
 }
@@ -1078,13 +871,13 @@ pub fn emit_denied(root: &Path, payload: &Payload, rule: &str, now: &dyn Now) ->
 /// Pure over its arguments, like [`derive`], and empty for the same two reasons: a payload
 /// with no session id has no `gen_ai.conversation.id`, and a payload naming no tool has none
 /// of the per-kind attributes the profile requires for this kind.
-pub fn derive_denied(root: &Path, payload: &Payload, rule: &str) -> Vec<Record> {
+pub fn derive_denied(checkout: &Checkout, payload: &Payload, rule: &str) -> Vec<Record> {
     let Some(conversation) = payload.session_id.clone() else {
         return Vec::new();
     };
     let envelope = Envelope {
         payload,
-        base: payload.cwd.clone().unwrap_or_else(|| root.to_path_buf()),
+        checkout,
         conversation,
     };
     let mut records = tool_denied(&envelope);
@@ -1258,6 +1051,7 @@ mod tests {
     use super::*;
     use crate::harness::parse_payload;
     use serde_json::json;
+    use std::path::PathBuf;
 
     fn payloads() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/payloads")
@@ -1269,8 +1063,15 @@ mod tests {
         parse_payload(harness, &json).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
     }
 
-    fn root() -> &'static Path {
-        Path::new("/work/repo")
+    fn root() -> &'static Checkout {
+        static ROOT: std::sync::OnceLock<Checkout> = std::sync::OnceLock::new();
+        ROOT.get_or_init(|| Checkout::at(Path::new("/work/repo")))
+    }
+
+    /// The records of a payload whose session stands at the top of the checkout it names.
+    fn derive(planted: &Checkout, payload: &Payload, state: &mut SessionState) -> Vec<Record> {
+        let own = payload.cwd.as_deref().map(Checkout::at);
+        super::derive(own.as_ref().unwrap_or(planted), payload, state)
     }
 
     fn kinds(records: &[Record]) -> Vec<&'static str> {
@@ -2027,22 +1828,6 @@ mod tests {
     }
 
     #[test]
-    fn a_path_is_read_against_the_payloads_own_working_directory() {
-        let base = Path::new("/work/repo");
-        assert_eq!(
-            repo_path(base, "/work/repo/src/lock.rs"),
-            RepoPath::Inside("src/lock.rs".to_owned())
-        );
-        assert_eq!(
-            repo_path(base, "./src/lock.rs"),
-            RepoPath::Inside("src/lock.rs".to_owned())
-        );
-        assert_eq!(repo_path(base, "/etc/passwd"), RepoPath::Outside);
-        assert_eq!(repo_path(base, "../outside.rs"), RepoPath::Outside);
-        assert_eq!(repo_path(base, "/work/repo"), RepoPath::Outside);
-    }
-
-    #[test]
     fn a_path_kind_is_one_of_the_five() {
         for (path, kind) in [
             ("src/lock.rs", PathKind::Prod),
@@ -2127,62 +1912,6 @@ mod tests {
         // The one difference: the vendor's own denial names no rule of ours, ours does.
         assert_eq!(derived[0].rule, None);
         assert_eq!(denied[0].rule.as_deref(), Some("deny.no-verify"));
-    }
-
-    #[test]
-    fn a_codex_shell_payload_reads_as_the_script_it_runs() {
-        let payload = fixture(Harness::Codex, "PreToolUse");
-        assert_eq!(
-            shell_command(&payload).as_deref(),
-            Some("cargo fmt --check")
-        );
-
-        let payload = tool_payload(
-            Harness::Codex,
-            "PreToolUse",
-            "shell",
-            json!({"command": ["ls", "-la"]}),
-        );
-        assert_eq!(shell_command(&payload).as_deref(), Some("ls -la"));
-
-        let payload = claude_post("Read", json!({"file_path": "a"}));
-        assert_eq!(shell_command(&payload), None);
-    }
-
-    /// Codex 0.133.0 calls its shell tool `Bash` and passes the script as one string, which
-    /// is not the `shell` with an argv array its own hook documentation shows. The payload
-    /// this reads was captured from the installed binary on 2026-09-09 by `doctor --live`;
-    /// a `Bash` the stem does not recognise is a hard limit that never fires.
-    #[test]
-    fn codex_calls_its_shell_tool_bash_and_the_stem_reads_it() {
-        let payload = fixture(Harness::Codex, "bash-PreToolUse");
-        assert_eq!(payload.tool_name.as_deref(), Some("Bash"));
-        assert_eq!(
-            shell_command(&payload).as_deref(),
-            Some("git commit --no-verify -m probe")
-        );
-    }
-
-    #[test]
-    fn a_command_reads_as_tokens_with_its_operators_split_off() {
-        assert_eq!(
-            shell_tokens("echo x >.plotplot/bin/weeder"),
-            ["echo", "x", ">", ".plotplot/bin/weeder"]
-        );
-        assert_eq!(
-            shell_tokens("a && b || c ; d | e"),
-            ["a", "&&", "b", "||", "c", ";", "d", "|", "e"]
-        );
-        assert_eq!(shell_tokens("  "), Vec::<String>::new());
-        assert_eq!(shell_tokens("cat >> f"), ["cat", ">>", "f"]);
-    }
-
-    #[test]
-    fn an_mcp_tool_reads_as_the_tool_behind_the_prefix() {
-        assert_eq!(bare_tool_name("mcp__tilth__tilth_read"), "tilth_read");
-        assert_eq!(bare_tool_name("tilth_read"), "tilth_read");
-        assert_eq!(bare_tool_name("Read"), "Read");
-        assert_eq!(bare_tool_name("mcp__"), "mcp__");
     }
 
     #[test]

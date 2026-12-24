@@ -280,7 +280,7 @@ pub fn run_static(root: &Path, home: &Path) -> Result<Vec<Finding>> {
         git_hooks(root, &beds)?,
         block(root, &lock, &beds)?,
         receipts_ref(root)?,
-        judges(root, &lock, &beds)?,
+        judges(root, &lock)?,
         codex_trust(root, home)?,
     ])
 }
@@ -571,80 +571,15 @@ fn git_ref_exists(root: &Path, reference: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// What a judge is called under `.plotplot/bin/`: the file name its cached manifest declares
-/// (`install.binary_name`, else `faces.cli`), and the lock's key for a judge whose manifest
-/// is not cached or which declares neither.
-///
-/// `lock verify` places the judge under that name and `hook` and the git hooks call it under
-/// that name, so `doctor` has to look for it under that name too. Looking under the lock's
-/// key alone reports a bed whose executable is not called what the bed is called as absent
-/// when it is right there.
-fn judge_file_name<'a>(beds: &'a [Bed], judge: &'a str) -> &'a str {
-    beds.iter()
-        .find(|bed| bed.name == judge)
-        .and_then(|bed| bed.binary.as_deref())
-        .unwrap_or(judge)
-}
-
-/// Every judge the lock pins for this platform is in `.plotplot/bin/` with the bytes the
-/// lock names, so the version that judges is the version the lock says judged.
-fn judges(root: &Path, lock: &Lock, beds: &[Bed]) -> Result<Finding> {
-    let platform = lock::platform();
+/// Every judge placed is the one the lock pins, by the same evidence `lock verify` accepts,
+/// so the version that judges is the version the lock says judged.
+fn judges(root: &Path, lock: &Lock) -> Result<Finding> {
     let mut problems = Vec::new();
     let mut checked = Vec::new();
-
     for (name, judge) in &lock.judges {
-        let file_name = judge_file_name(beds, name);
-        let binary = layout::judge_binary(root, file_name);
-        let present = binary.exists();
-
-        match lock::artifact_for(judge, platform).map(|(_, artifact)| artifact) {
-            Some(artifact) if is_archive(&artifact.url) => {
-                checked.push(format!("{name} {}", judge.version));
-                if !present {
-                    problems.push(format!("{name}: not in {}", layout::PLOTPLOT_DIR));
-                    continue;
-                }
-                // The bytes on disk came out of the archive, so what is compared is the
-                // digest of the archive the lock pins, recorded beside the binary when it
-                // was fetched.
-                let recorded = layout::judge_digest(root, file_name);
-                match fs::read_to_string(&recorded) {
-                    Ok(found) if found.trim() == artifact.sha256 => {}
-                    Ok(_) => problems.push(format!(
-                        "{name}: fetched from other bytes than the lock pins"
-                    )),
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                        problems.push(format!("{name}: no record of the bytes it came from"));
-                    }
-                    Err(source) => {
-                        return Err(Error::Io {
-                            path: recorded,
-                            source,
-                        });
-                    }
-                }
-            }
-            Some(artifact) => {
-                checked.push(format!("{name} {}", judge.version));
-                match file_digest(&binary)? {
-                    None => problems.push(format!("{name}: not in {}", layout::PLOTPLOT_DIR)),
-                    Some(found) if found != artifact.sha256 => {
-                        problems.push(format!("{name}: is not the bytes the lock pins"));
-                    }
-                    Some(_) => {}
-                }
-            }
-            None if judge.npm.is_some() => {
-                checked.push(format!("{name} {} (npm)", judge.version));
-                if !present {
-                    problems.push(format!("{name}: not in {}", layout::PLOTPLOT_DIR));
-                }
-            }
-            None => checked.push(format!(
-                "{name} {} (nothing pinned for {platform})",
-                judge.version
-            )),
+        checked.push(format!("{name} {}", judge.version));
+        if let Some(differs) = lock::pinned_as(root, name, judge, lock::platform())? {
+            problems.push(format!("{name}: {differs}"));
         }
     }
 
@@ -657,15 +592,6 @@ fn judges(root: &Path, lock: &Lock, beds: &[Bed]) -> Result<Finding> {
             checked.join(", ")
         },
     ))
-}
-
-/// Whether an artifact is an archive the binary was unpacked from, rather than the binary
-/// itself. The lock names the bytes it fetched, which for an archive are not the bytes that
-/// end up in `.plotplot/bin/`.
-fn is_archive(url: &str) -> bool {
-    [".tar.gz", ".tgz", ".tar.xz", ".tar.bz2", ".tar.zst", ".zip"]
-        .iter()
-        .any(|extension| url.ends_with(extension))
 }
 
 /// Codex loads a project's hooks only once the project is trusted, and the stem cannot grant
@@ -860,20 +786,6 @@ mod tests {
     }
 
     #[test]
-    fn archives_are_told_from_the_binaries_the_lock_pins_directly() {
-        assert!(is_archive(
-            "https://example.invalid/tilth-aarch64-apple-darwin.tar.gz"
-        ));
-        assert!(is_archive(
-            "https://example.invalid/weeder-x86_64-pc-windows-msvc.zip"
-        ));
-        assert!(!is_archive(
-            "https://example.invalid/weeder-aarch64-apple-darwin"
-        ));
-        assert!(!is_archive("https://example.invalid/weeder.exe"));
-    }
-
-    #[test]
     fn trust_is_read_from_codexs_own_shape() {
         let config: Value = toml::from_str(
             "[projects.\"/work/garden\"]\ntrust_level = \"trusted\"\n\n[projects.\"/work/other\"]\ntrust_level = \"untrusted\"\n",
@@ -927,31 +839,14 @@ mod tests {
         assert!(commands(&serde_json::json!([{"hooks": "not an array"}])).is_empty());
     }
 
-    /// A bed whose executable is not called what the bed is called: the manifest's
-    /// `install.binary_name` names the file, and that is where `lock verify` puts it.
-    fn bed_named(name: &str, binary: Option<&str>) -> Bed {
-        Bed {
-            name: name.to_owned(),
-            version: "0.1.0".to_owned(),
-            binary: binary.map(str::to_owned),
-            skill: None,
-            hooks: std::collections::BTreeMap::new(),
-            git_hooks: Vec::new(),
-            mcp: None,
-            check: None,
-        }
-    }
-
-    #[test]
-    fn a_judges_file_name_comes_from_its_manifest_and_falls_back_to_the_lock_key() {
-        let beds = [
-            bed_named("weeder", Some("weeder-cli")),
-            bed_named("petals", None),
-        ];
-        assert_eq!(judge_file_name(&beds, "weeder"), "weeder-cli");
-        assert_eq!(judge_file_name(&beds, "petals"), "petals");
-        assert_eq!(judge_file_name(&beds, "tilth"), "tilth");
-        assert_eq!(judge_file_name(&[], "tilth"), "tilth");
+    /// weeder's manifest with its executable called `binary`.
+    fn manifest_naming(binary: &str) -> String {
+        let mut manifest: Value = serde_json::from_str(include_str!(
+            "../contracts/fixtures/manifest/weeder.garden.json"
+        ))
+        .expect("the fixture manifest");
+        manifest["install"]["binary_name"] = binary.into();
+        manifest.to_string()
     }
 
     #[test]
@@ -968,7 +863,9 @@ mod tests {
         .expect("a lock pinning weeder here");
         let digest = "aa11bb22cc33dd44ee55ff6600778899aa11bb22cc33dd44ee55ff6600778899";
 
-        let beds = [bed_named("weeder", Some("weeder-cli"))];
+        let manifest = layout::bed_manifest(root.path(), "weeder");
+        fs::create_dir_all(layout::bed_dir(root.path(), "weeder")).expect("the bed");
+        fs::write(&manifest, manifest_naming("weeder-cli")).expect("the cached manifest");
         fs::create_dir_all(layout::bin_dir(root.path())).expect("the bin directory");
         fs::write(
             layout::judge_binary(root.path(), "weeder-cli"),
@@ -981,14 +878,39 @@ mod tests {
         )
         .expect("its companion");
 
-        let finding = judges(root.path(), &lock, &beds).expect("a finding");
+        let finding = judges(root.path(), &lock).expect("a finding");
         assert!(finding.ok, "{}", finding.detail);
 
-        // Looking under the lock's key alone is what this check used to do, and it would
-        // have called a judge that is right there absent.
-        let finding = judges(root.path(), &lock, &[]).expect("a finding");
+        // The same files under a manifest that names another executable are not the judge.
+        fs::write(&manifest, manifest_naming("weeder")).expect("another manifest");
+        let finding = judges(root.path(), &lock).expect("a finding");
         assert!(!finding.ok);
         assert!(finding.detail.contains("weeder"), "{}", finding.detail);
+    }
+
+    #[test]
+    fn a_judge_pinned_by_npm_or_by_a_commit_is_a_problem_when_it_is_not_placed() {
+        let root = tempfile::tempdir().expect("a temporary root");
+        let lock = lock::parse_lock(&format!(
+            "season = \"2026.09\"\n\n[judges.tend]\nversion = \"1.0.0\"\nnpm = \"@plotplot/tend\"\n\n\
+             [judges.pleach]\nversion = \"0.1.0\"\n\n[judges.pleach.git]\n\
+             url = \"https://example.invalid/pleach.git\"\nrev = \"{}\"\n",
+            "a".repeat(40)
+        ))
+        .expect("a lock pinning one of each");
+
+        let finding = judges(root.path(), &lock).expect("a finding");
+        assert!(!finding.ok);
+        assert!(
+            finding.detail.contains("tend: npm has installed no"),
+            "{}",
+            finding.detail
+        );
+        assert!(
+            finding.detail.contains("pleach: no clone is placed"),
+            "{}",
+            finding.detail
+        );
     }
 
     // ------------------------------------------------------------------ --platform

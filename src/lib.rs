@@ -11,6 +11,7 @@
 pub mod bed;
 pub mod bundle;
 pub mod check;
+pub mod checkout;
 pub mod cli;
 pub mod deny;
 pub mod doctor;
@@ -29,6 +30,8 @@ pub mod platform;
 pub mod receipt;
 pub mod redact;
 pub mod sarif;
+pub mod shell;
+pub mod tool;
 
 /// The stem's own version, the first line of `plotplot version`.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

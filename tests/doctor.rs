@@ -177,7 +177,21 @@ fn seed_judges(root: &Path) {
                 &format!("{}\n", artifact.sha256),
             );
         }
+        if let Some(package) = &judge.npm {
+            write(
+                &installed_package_json(root, name, package),
+                &format!("{{\"version\": \"{}\"}}\n", judge.version),
+            );
+        }
     }
+}
+
+/// The `package.json` of the package npm installed for one judge.
+fn installed_package_json(root: &Path, judge: &str, package: &str) -> std::path::PathBuf {
+    layout::npm_prefix(root, judge)
+        .join("node_modules")
+        .join(package)
+        .join("package.json")
 }
 
 /// A repository planted end to end: everything `seeded` writes, plus the three bundles from
@@ -545,6 +559,22 @@ fn a_judge_whose_recorded_digest_differs_fails_the_judges_check() {
     assert_eq!(code, 3);
     only_failure(&rows, "judges");
     assert!(detail(&rows, "judges").contains("tilth"));
+}
+
+#[test]
+fn an_npm_judge_of_another_version_fails_the_judges_check() {
+    let (root, home) = planted();
+    let installed = installed_package_json(root.path(), "tend", "@plotplot/tend");
+    write(&installed, "{\"version\": \"0.9.0\"}\n");
+
+    let (code, rows) = doctor(root.path(), home.path());
+    assert_eq!(code, 3);
+    only_failure(&rows, "judges");
+    let judges = detail(&rows, "judges");
+    assert!(
+        judges.contains("0.9.0") && judges.contains("1.0.0"),
+        "{judges}"
+    );
 }
 
 #[test]
