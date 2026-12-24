@@ -1891,8 +1891,9 @@ check_platform() {
   platform_table "$tmp/self.out" > "$tmp/self.table"
   local lines
   lines="$(wc -l < "$tmp/self.table" | tr -d ' ')"
-  if [ "$lines" -eq 4 ]; then
-    for check in "required check" "force push" "deletion" "gate job"; do
+  if [ "$lines" -eq 5 ]; then
+    # Five, because this repository is public: the last is the policy that lets the gate run.
+    for check in "required check" "force push" "deletion" "gate job" "gate policy"; do
       grep -q "^$check  " "$tmp/self.table" \
         || { cat "$tmp/self.out" >&2; fail "this repository's platform table has no $check line"; }
     done
@@ -1901,7 +1902,7 @@ check_platform() {
       || { cat "$tmp/self.out" >&2; fail "this repository's one platform line is not unavailable"; }
   else
     cat "$tmp/self.out" >&2
-    fail "this repository's platform table is $lines lines, neither four nor one unavailable"
+    fail "this repository's platform table is $lines lines, neither five nor one unavailable"
   fi
   note "this repository (origin $(git -C "$ROOT" remote get-url origin)), doctor --platform exited $status; its platform table, not asserted:"
   sed 's/^/    /' "$tmp/self.table"

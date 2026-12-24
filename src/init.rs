@@ -25,7 +25,7 @@ use crate::fetch::Https;
 use crate::harness::Harness;
 use crate::lock::{self, JudgeState, Lock};
 use crate::plant::{garden_block, gitconfig, githooks, gitignore, weeder_toml};
-use crate::platform::{self, Gh, GhCli, Unapplied, Unreachable};
+use crate::platform::{self, Gh, GhCli, Unapplied, Unreachable, policy};
 use crate::{install, layout, manifest};
 
 /// What the minimal profile plants: the judge of the diff, and nothing else
@@ -542,6 +542,17 @@ pub fn report(
             let _ = write!(stderr, "{}", platform::unapplied_text(unapplied));
             FAILED
         }
+        Some(GithubStop::Blocked(unapplied)) => {
+            let _ = writeln!(
+                stderr,
+                "{}GitHub blocks {} on a public repository without that policy, so ruleset \
+                 \"{}\" was not applied",
+                platform::unapplied_text(unapplied),
+                policy::EVENT,
+                platform::RULESET_NAME
+            );
+            FAILED
+        }
     }
 }
 
@@ -556,11 +567,15 @@ pub enum GithubStop {
     /// The ruleset was not applied: gh refused a call and said why, or the default branch's
     /// workflow reports no job the ruleset could require. [`FAILED`].
     Unapplied(Unapplied),
+    /// GitHub would block the gate, and the policy that lets it run was not created, so the
+    /// ruleset requiring its check was left off. [`FAILED`].
+    Blocked(Unapplied),
 }
 
 /// `--github`, after the plain planting: the stem's region of `.github/CODEOWNERS`, then the
-/// pull request gate read from the default branch, then the ruleset, which is applied only
-/// when that gate reports the check it requires. Each change is a line in `planted`.
+/// pull request gate read from the default branch, then on a public repository the policy
+/// that lets that gate run, then the ruleset, which is applied only when the gate reports the
+/// check it requires. Each change is a line in `planted`.
 ///
 /// The origin and the `gh` to call arrive as arguments: `run` reads both from around the
 /// process, and a test hands in a recorded `gh`.
@@ -579,10 +594,21 @@ pub fn github(
         Ok(false) => {}
         Err(error) => return Some(GithubStop::Failed(error)),
     }
-    let gate = match platform::read_gate(gh, &repository) {
+    let about = match platform::about(gh, &repository) {
+        Ok(about) => about,
+        Err(unread) => return Some(GithubStop::Unapplied(unread)),
+    };
+    let gate = match platform::read_gate(gh, &repository, &about.default_branch) {
         Ok(gate) => gate,
         Err(unread) => return Some(GithubStop::Unapplied(unread)),
     };
+    if about.public && gate.reports(platform::REQUIRED_CHECK) {
+        match policy::apply_policy(gh, &repository) {
+            Ok(Some(line)) => planted.changed.push(line),
+            Ok(None) => {}
+            Err(unapplied) => return Some(GithubStop::Blocked(unapplied)),
+        }
+    }
     match platform::apply_ruleset(gh, &repository, &gate) {
         Ok(Some(line)) => planted.changed.push(line),
         Ok(None) => {}
@@ -1594,6 +1620,67 @@ sha256 = \"11a1cdbb1f2a4d2ff53f3f0d2ae0ff9d1a2c4f81ec4d5ba9b30f5a4c9e17d2b6\"
             "master's .github/workflows/plotplot-check.yml names no job \"garden\" \
              (jobs: check, reported as \"plotplot check --strict\"); land the workflow on master \
              first, then run plotplot init --github again\n"
+        );
+    }
+
+    const POLICIES: &str = "repos/example-owner/example-repo/actions/policies";
+
+    /// A public repository whose default branch holds the gate and which has no policy.
+    fn public_with_no_policy() -> Recorded {
+        on_master(&workflow(true))
+            .answer(
+                "GET",
+                REPOSITORY,
+                r#"{"default_branch":"master","private":false}"#,
+            )
+            .answer(
+                "GET",
+                &format!("{POLICIES}?per_page=100"),
+                r#"{"total_count":0,"policies":[]}"#,
+            )
+            .answer("GET", LIST, "[]")
+            .answer("POST", LIST, r#"{"id":41}"#)
+    }
+
+    #[test]
+    fn a_public_repository_gets_the_policy_before_the_ruleset_that_needs_it() {
+        let root = tempfile::tempdir().expect("a temp root");
+        let gh = public_with_no_policy().answer("POST", POLICIES, r#"{"id":7}"#);
+        let mut planted = Planted::default();
+
+        let stop = github(root.path(), Some(GITHUB), Some(&gh), &mut planted);
+        assert!(stop.is_none(), "{stop:?}");
+        let written: Vec<String> = gh.writes().into_iter().map(|(_, path, _)| path).collect();
+        assert_eq!(written, [POLICIES, LIST]);
+        assert!(
+            planted.changed[1].starts_with("Actions policy "),
+            "{:?}",
+            planted.changed
+        );
+    }
+
+    #[test]
+    fn a_policy_github_refuses_leaves_the_ruleset_off_and_says_so() {
+        let root = tempfile::tempdir().expect("a temp root");
+        let gh = public_with_no_policy().ran(
+            "POST",
+            POLICIES,
+            Ran {
+                code: 1,
+                stdout: String::new(),
+                stderr: "gh: Must have admin rights to Repository. (HTTP 403)\n".to_owned(),
+            },
+        );
+        let mut planted = Planted::default();
+
+        let stop = github(root.path(), Some(GITHUB), Some(&gh), &mut planted);
+        assert_eq!(gh.writes().len(), 1, "the ruleset is not asked for");
+        let (code, _, stderr) = reported(&planted, stop.as_ref());
+        assert_eq!(code, FAILED);
+        assert!(stderr.contains("HTTP 403"), "{stderr}");
+        assert!(
+            stderr.contains("\"plotplot: the default branch\" was not applied"),
+            "{stderr}"
         );
     }
 
