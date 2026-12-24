@@ -16,6 +16,8 @@
 //! read-back are pure functions over strings and JSON values with unit tests of their own;
 //! `scripts/fit/stem.sh platform` runs the real binary against a recording `gh`.
 
+pub mod policy;
+
 use std::fmt;
 use std::io::Write as _;
 use std::path::PathBuf;
@@ -738,20 +740,30 @@ pub fn branch_query(branch: &str) -> String {
         .replace('+', "%2B")
 }
 
-/// The repository's default branch, read with `GET repos/<owner>/<repo>`: the read
-/// `doctor --platform` and `init --github` both start from.
+/// What the platform half needs to know of a repository before it asks anything else.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct About {
+    pub default_branch: String,
+    /// Whether anyone may read it, which is where GitHub blocks the gate's event without a
+    /// policy ([`policy`]).
+    pub public: bool,
+}
+
+/// The repository's default branch and whether it is public, read with
+/// `GET repos/<owner>/<repo>`: the read `doctor --platform` and `init --github` both start
+/// from.
 ///
 /// # Errors
 ///
 /// [`Unapplied`] naming the call when gh refused it or its answer names no default branch.
-pub fn default_branch(
-    gh: &dyn Gh,
-    repository: &Repository,
-) -> std::result::Result<String, Unapplied> {
+pub fn about(gh: &dyn Gh, repository: &Repository) -> std::result::Result<About, Unapplied> {
     let path = format!("repos/{}", repository.slug());
     let (about, ran) = answer(gh, &path)?;
     match about.get("default_branch").and_then(Value::as_str) {
-        Some(branch) if !branch.is_empty() => Ok(branch.to_owned()),
+        Some(branch) if !branch.is_empty() => Ok(About {
+            default_branch: branch.to_owned(),
+            public: about.get("private").and_then(Value::as_bool) == Some(false),
+        }),
         _ => Err(Unapplied::Unreadable {
             call: call_line("GET", &path),
             problem: "it names no default_branch".to_owned(),
@@ -788,23 +800,28 @@ pub fn workflow_on(
     Ok(Some(ran.stdout))
 }
 
-/// The pull request gate on the default branch, with two read-only calls: the branch, then
-/// the workflow there.
+/// The pull request gate as `branch` holds it, with one read-only call.
 ///
 /// # Errors
 ///
 /// [`Unapplied`] naming the call that could not be made or read.
-pub fn read_gate(gh: &dyn Gh, repository: &Repository) -> std::result::Result<Gate, Unapplied> {
-    let branch = default_branch(gh, repository)?;
-    let jobs = workflow_on(gh, repository, &branch)?.map(|text| gate_jobs(&text));
-    Ok(Gate { branch, jobs })
+pub fn read_gate(
+    gh: &dyn Gh,
+    repository: &Repository,
+    branch: &str,
+) -> std::result::Result<Gate, Unapplied> {
+    let jobs = workflow_on(gh, repository, branch)?.map(|text| gate_jobs(&text));
+    Ok(Gate {
+        branch: branch.to_owned(),
+        jobs,
+    })
 }
 
 // ------------------------------------------------------------------------ the read-back
 
 /// The four questions `doctor --platform` asks, in the order it prints the answers: the three
 /// rules in force on the default branch, then whether the gate there reports the check they
-/// require.
+/// require. A public repository is asked a fifth, [`policy::CHECK`].
 pub const READ_BACK: [&str; 4] = ["required check", "force push", "deletion", "gate job"];
 
 /// The one line the platform table carries when nothing could be read.
@@ -821,14 +838,17 @@ pub fn unavailable(reason: impl Into<String>) -> Vec<LiveFinding> {
 
 /// Ask GitHub which rules are in force on the default branch and whether the gate there
 /// reports the check they require, with three read-only calls, and read the answers back as
-/// the platform table.
+/// the platform table. On a public repository, ask too whether a policy lets the gate run.
 ///
 /// The branch and the rules come first, and without either the table is one `unavailable`
 /// line. The workflow is read last; a read of it that fails for a reason other than a missing
 /// file makes that line alone `unavailable`.
 pub fn read(gh: &dyn Gh, repository: &Repository) -> Vec<LiveFinding> {
-    let branch = match default_branch(gh, repository) {
-        Ok(branch) => branch,
+    let About {
+        default_branch: branch,
+        public,
+    } = match about(gh, repository) {
+        Ok(about) => about,
         Err(unread) => return unavailable(reason(&unread)),
     };
     let path = format!(
@@ -844,17 +864,17 @@ pub fn read(gh: &dyn Gh, repository: &Repository) -> Vec<LiveFinding> {
     if findings.iter().any(|finding| finding.check == UNAVAILABLE) {
         return findings;
     }
-    findings.push(match workflow_on(gh, repository, &branch) {
-        Ok(text) => gate_line(&Gate {
-            jobs: text.map(|text| gate_jobs(&text)),
-            branch,
-        }),
+    findings.push(match read_gate(gh, repository, &branch) {
+        Ok(gate) => gate_line(&gate),
         Err(unread) => LiveFinding {
             check: READ_BACK[3],
             verdict: Verdict::Unavailable,
             detail: reason(&unread),
         },
     });
+    if public {
+        findings.push(policy::policy_line(gh, repository));
+    }
     findings
 }
 
@@ -1810,12 +1830,18 @@ env:
         assert_eq!(branch_query("a#b%c&d+e"), "a%23b%25c%26d%2Be");
     }
 
+    /// The gate on the default branch, asked for as `init --github` and `doctor` ask.
+    fn default_gate(gh: &Recorded) -> std::result::Result<Gate, Unapplied> {
+        let about = about(gh, &repo())?;
+        read_gate(gh, &repo(), &about.default_branch)
+    }
+
     #[test]
     fn the_gate_is_read_from_the_default_branch_with_two_read_only_calls() {
         let gh = Recorded::default()
             .answer("GET", REPOSITORY, ABOUT)
             .raw_answer(WORKFLOW_ON_MAIN, &crate::init::workflow(false));
-        let gate = read_gate(&gh, &repo()).expect("read");
+        let gate = default_gate(&gh).expect("read");
         assert_eq!(
             gate,
             Gate {
@@ -1849,7 +1875,7 @@ env:
                 WORKFLOW_ON_MAIN,
                 ran.clone(),
             );
-            let gate = read_gate(&gh, &repo()).expect("read");
+            let gate = default_gate(&gh).expect("read");
             assert_eq!(gate.jobs, None, "{ran:?}");
             assert!(!gate.reports(REQUIRED_CHECK));
         }
@@ -1868,7 +1894,7 @@ env:
             forbidden.clone(),
         );
         assert_eq!(
-            read_gate(&gh, &repo()),
+            default_gate(&gh),
             Err(Unapplied::Refused {
                 call: raw_line(WORKFLOW_ON_MAIN),
                 ran: forbidden,
@@ -1879,7 +1905,7 @@ env:
     #[test]
     fn a_repository_answer_with_no_default_branch_is_unreadable_and_reads_no_file() {
         let gh = Recorded::default().answer("GET", REPOSITORY, r#"{"name":"example-repo"}"#);
-        let unread = read_gate(&gh, &repo()).expect_err("no branch");
+        let unread = default_gate(&gh).expect_err("no branch");
         assert!(
             matches!(&unread, Unapplied::Unreadable { problem, .. } if problem.contains("default_branch")),
             "{unread:?}"
