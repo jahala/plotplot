@@ -38,10 +38,10 @@ each tool landing. Move `contracts/pins.json` in a pull request when a pinned re
 - **Add a fit claim for a bed.** Copy a `check_f4`-shaped function in `scripts/fit/weeder.sh`;
   compose `scripts/fit/lib.sh` (`fit_lock_lookup`, `fit_fetch`, `fit_verify_sha256`,
   `fit_clone`); print `ok F<n> ...` per assertion.
-- **Move a bed's pin.** Download the release's `.sha256` files, update `garden.lock` and
-  `contracts/fixtures/garden.lock` by digest, run `plotplot lock verify` and the bed's fit
-  script, record the result on the bed's loop, land by pull request (the weeder 0.2.4 pin,
-  2026-09-18, is the worked example).
+- **Move a bed's pin.** Download the release's `.sha256` files, update the template
+  `contracts/fixtures/garden.lock` by digest, run the bed's fit script, record the result on the
+  bed's loop, and land that by pull request. `garden.lock` itself is the stem's to write, and the
+  command that moves a pin in it is issue 325.
 - **Release the stem.** Set the same version in `Cargo.toml` and `npm/package.json` and land
   it; the owner pushes the tag `plotplot-v<version>` (a plain `v<version>` is the brand's
   and the contracts' tag, and starts no release). `.github/workflows/release.yml` builds five
