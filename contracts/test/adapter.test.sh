@@ -57,6 +57,9 @@ done
 # The optional counts of 2026-12 appear among the valid fixtures.
 [ -f "$fixdir/valid-counts.json" ]; assert $? "a manifest that says where the source states its counts is among the valid fixtures"
 
+# The settings that decide the channel appear among the valid fixtures too.
+[ -f "$fixdir/valid-channel-from.json" ]; assert $? "a manifest that names the settings deciding its channel is among the valid fixtures"
+
 negatives=0
 for file in "$fixdir"/invalid-*.json; do
   negatives=$((negatives + 1))

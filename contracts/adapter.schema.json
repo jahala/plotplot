@@ -103,6 +103,15 @@
       "minLength": 1,
       "description": "how the adapter fills a raw item's channel, in a sentence; absent for a discover adapter, which writes no items"
     },
+    "channel_from": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "the configuration properties that decide the channel: two plan entries equal in every one of them read the same channel, whatever their other settings say; empty when the adapter has one channel for every configuration; left out when the source's answers decide the channel, such as a search whose hits each sit in a place of their own"
+    },
     "targets": {
       "type": "string",
       "pattern": "^[a-z][a-z0-9-]*$",
@@ -917,6 +926,25 @@
     {
       "if": {
         "required": [
+          "channel_from"
+        ],
+        "properties": {
+          "channel_from": {
+            "minItems": 1
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "config": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
           "targets"
         ]
       },
@@ -952,6 +980,11 @@
             {
               "required": [
                 "channel"
+              ]
+            },
+            {
+              "required": [
+                "channel_from"
               ]
             },
             {
