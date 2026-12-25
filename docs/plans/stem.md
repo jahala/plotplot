@@ -186,6 +186,11 @@ and `plotplot check --strict --base` with it. The merge base rather than the bra
 tip that moved on since GitHub built the merge commit would put its own new commits, reversed,
 into the range.
 
+`plotplot check` adds its answer to the file `$GITHUB_STEP_SUMMARY` names, so whoever reads the
+pull request sees the findings on the run's page: one table per tool, what blocks first, and
+each gate that could not judge with its reason. It needs no permission. What the tree says is
+escaped, because on a pull request from a fork a stranger wrote it.
+
 The first pull request that brings this workflow to a repository cannot run it, because
 `pull_request_target` reads the base branch's workflow, which does not have it yet. That one
 pull request is merged by the repository's operator after review (ruled by the umbrella agent
