@@ -1,5 +1,6 @@
 //! What this repository's own GitHub workflows may cost: every job has a time limit, so a stuck
-//! one cannot hold a hosted machine for GitHub's six hours, and nothing runs on a timer.
+//! one cannot hold a hosted machine for GitHub's six hours, and nothing runs on a timer. And whom
+//! the gate lets in: a pull request from a fork is judged like any other.
 
 use std::path::Path;
 
@@ -57,4 +58,48 @@ fn every_job_has_a_time_limit_and_no_workflow_runs_on_a_timer() {
         read += 1;
     }
     assert!(read > 0, "no workflow was read in {}", dir.display());
+}
+
+/// Whether a workflow turns a fork's pull request away: it runs on `pull_request_target` and a
+/// checkout step takes the pull request without the input GitHub asks for. Every version of the
+/// action refuses, v2 to v7, since the July 2026 releases, so no version is read here.
+fn turns_forks_away(workflow: &str) -> bool {
+    let judged_by_base = workflow
+        .lines()
+        .any(|line| line.trim() == "pull_request_target:");
+    judged_by_base
+        && workflow.split("\n      - ").any(|step| {
+            let sets = |setting: &str| step.lines().any(|line| line.trim() == setting);
+            step.contains("uses: actions/checkout@")
+                && step
+                    .lines()
+                    .any(|line| line.trim().starts_with("ref: refs/pull/"))
+                && !sets("allow-unsafe-pr-checkout: true")
+        })
+}
+
+#[test]
+fn a_checkout_that_turns_a_forks_pull_request_away_is_seen() {
+    let workflow = |on: &str, input: &str| {
+        format!(
+            "on:\n  {on}:\njobs:\n  garden:\n    steps:\n      - uses: actions/checkout@v5\n        with:\n          ref: refs/pull/1/merge\n{input}      - run: x\n"
+        )
+    };
+    let allowed = "          allow-unsafe-pr-checkout: true\n";
+    let noted = "          # allow-unsafe-pr-checkout: true\n";
+    assert!(turns_forks_away(&workflow("pull_request_target", "")));
+    assert!(turns_forks_away(&workflow("pull_request_target", noted)));
+    assert!(!turns_forks_away(&workflow("pull_request_target", allowed)));
+    assert!(!turns_forks_away(&workflow("pull_request", "")));
+}
+
+#[test]
+fn a_forks_pull_request_reaches_the_gate_here_and_where_init_plants_it() {
+    let own = Path::new(env!("CARGO_MANIFEST_DIR")).join(plotplot::layout::WORKFLOW);
+    let own = std::fs::read_to_string(own).expect("this repository's gate is readable");
+    assert!(!turns_forks_away(&own), "{own}");
+    for own_stem in [true, false] {
+        let planted = plotplot::init::gate::workflow(own_stem);
+        assert!(!turns_forks_away(&planted), "{planted}");
+    }
 }
