@@ -1435,9 +1435,9 @@ window.tendMap = {
           "who": null,
           "evidence": "scripts/fit/stem.sh status",
           "reads": [],
-          "state": "open",
-          "stamp": null,
-          "principal": null
+          "state": "pass",
+          "stamp": "dacd893836d483",
+          "principal": "cli"
         },
         {
           "id": "c13",
@@ -1446,9 +1446,9 @@ window.tendMap = {
           "who": null,
           "evidence": "scripts/fit/stem.sh summary",
           "reads": [],
-          "state": "open",
-          "stamp": null,
-          "principal": null
+          "state": "pass",
+          "stamp": "3628431836d483",
+          "principal": "cli"
         }
       ],
       "needs": [
@@ -1517,11 +1517,11 @@ window.tendMap = {
         "from": [
           "stem"
         ],
-        "pass": 1,
+        "pass": 3,
         "claimed": 9,
         "fail": 0,
         "human": 0,
-        "open": 3
+        "open": 1
       },
       "capture": null
     },
