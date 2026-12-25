@@ -1,29 +1,29 @@
 # Every digest here is a published GitHub release asset digest, read from the platform on
-# 2026-09-08 (tilth) and 2026-09-18 (weeder v0.2.4, whose manifest declares the measured context cost).
+# 2026-09-08 (tilth) and 2026-12-24 (weeder v0.6.0).
 season = "2026.09"
 
 [judges.weeder]
-version = "0.2.4"
+version = "0.6.0"
 
 [judges.weeder.platforms."aarch64-apple-darwin"]
-url = "https://github.com/jahala/weeder/releases/download/v0.2.4/weeder-aarch64-apple-darwin.tar.gz"
-sha256 = "e999d962ae80e09f2ac2e4a1a4038f76b5fa40ce0e04427c37fdc6a0d314f7b2"
+url = "https://github.com/jahala/weeder/releases/download/v0.6.0/weeder-aarch64-apple-darwin.tar.gz"
+sha256 = "c862c81bd43bcc37fe8cb92ef15d2be30cfa796f11fe87acccb8de4967b6c513"
 
 [judges.weeder.platforms."aarch64-unknown-linux-musl"]
-url = "https://github.com/jahala/weeder/releases/download/v0.2.4/weeder-aarch64-unknown-linux-musl.tar.gz"
-sha256 = "91829264587e3be67c6f58053b9587c09de54dc81bc0f0bfd08a5805fd1fc6ae"
+url = "https://github.com/jahala/weeder/releases/download/v0.6.0/weeder-aarch64-unknown-linux-musl.tar.gz"
+sha256 = "41040183f9cf4d860ec6fb3b5cb05721bc5593e4ad1ee4c5b9c4d58885d3326e"
 
 [judges.weeder.platforms."x86_64-apple-darwin"]
-url = "https://github.com/jahala/weeder/releases/download/v0.2.4/weeder-x86_64-apple-darwin.tar.gz"
-sha256 = "75577bc4d855e87f867c1bb3cdf1492dfdd7a9b665dc63dc754b5b5435d0ee6d"
+url = "https://github.com/jahala/weeder/releases/download/v0.6.0/weeder-x86_64-apple-darwin.tar.gz"
+sha256 = "bdeccba27084377c5a503f0324ed1617948985904b1b065166d54623e4c02c42"
 
 [judges.weeder.platforms."x86_64-unknown-linux-musl"]
-url = "https://github.com/jahala/weeder/releases/download/v0.2.4/weeder-x86_64-unknown-linux-musl.tar.gz"
-sha256 = "5ceb9956253e9e4cca81af1198ab0791ed3d881647d2f3618aa1da9aab538d67"
+url = "https://github.com/jahala/weeder/releases/download/v0.6.0/weeder-x86_64-unknown-linux-musl.tar.gz"
+sha256 = "6209bfca5fc3c2508e880be20bdf5318b1da9584a4e9d940db31d59e4e11a01a"
 
 [judges.weeder.platforms."x86_64-pc-windows-msvc"]
-url = "https://github.com/jahala/weeder/releases/download/v0.2.4/weeder-x86_64-pc-windows-msvc.tar.gz"
-sha256 = "171fbf818904d478008b8d15fcd7a5a258d6879ff00f0db2c862133ba00c5d02"
+url = "https://github.com/jahala/weeder/releases/download/v0.6.0/weeder-x86_64-pc-windows-msvc.tar.gz"
+sha256 = "a13124388763b5874d29918fb3a355095d219fae3a9562bac56cc35f95e1e947"
 
 [judges.tilth]
 version = "0.10.1"
