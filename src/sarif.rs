@@ -121,6 +121,61 @@ pub fn tool_name(log: &Value) -> Option<&str> {
         .and_then(Value::as_str)
 }
 
+/// One result, as far as a person needs it to find the place and know what is wrong there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Finding<'a> {
+    pub rule: &'a str,
+    /// The level the result really has, read the way [`block_count`] reads it.
+    pub level: &'a str,
+    pub path: Option<&'a str>,
+    pub line: Option<u64>,
+    pub message: &'a str,
+}
+
+/// The findings of each run a log carries, beside the name of the tool that made them.
+///
+/// What blocks comes first, then what warns, then the rest; within a level the tool's own
+/// order stands, so the same log always reads the same.
+pub fn findings(log: &Value) -> Vec<(&str, Vec<Finding<'_>>)> {
+    runs(log)
+        .map(|run| {
+            let tool = run
+                .pointer("/tool/driver/name")
+                .and_then(Value::as_str)
+                .unwrap_or(UNNAMED);
+            let mut found: Vec<Finding<'_>> =
+                results(run).map(|result| finding(run, result)).collect();
+            found.sort_by_key(|finding| match finding.level {
+                BLOCK_LEVEL => 0,
+                WARNING_LEVEL => 1,
+                _ => 2,
+            });
+            (tool, found)
+        })
+        .collect()
+}
+
+/// One result of one run. A message the tool gave only as an id is named by that id. A rule or
+/// a message the tool left out is no failure: SARIF allows both, and the reader sees a blank.
+fn finding<'a>(run: &'a Value, result: &'a Value) -> Finding<'a> {
+    let text = |value: &'a Value, pointer: &str| value.pointer(pointer).and_then(Value::as_str);
+    let place = result.pointer("/locations/0/physicalLocation");
+    Finding {
+        rule: text(result, "/ruleId")
+            .or_else(|| text(result, "/rule/id"))
+            .or_else(|| rule(run, result).and_then(|rule| text(rule, "/id")))
+            .unwrap_or_default(),
+        level: effective_level(run, result),
+        path: place.and_then(|place| text(place, "/artifactLocation/uri")),
+        line: place
+            .and_then(|place| place.pointer("/region/startLine"))
+            .and_then(Value::as_u64),
+        message: text(result, "/message/text")
+            .or_else(|| text(result, "/message/id"))
+            .unwrap_or_default(),
+    }
+}
+
 /// Every run of a log, and none when the log carries no run array (`runs` may be null).
 fn runs(log: &Value) -> impl Iterator<Item = &Value> {
     log.get("runs")
@@ -154,9 +209,15 @@ fn effective_level<'a>(run: &'a Value, result: &'a Value) -> &'a str {
     }
 }
 
-/// The default level of the rule a result points at, by index into the driver's rules or by
-/// the rule's own id.
+/// The default level of the rule a result points at.
 fn rule_default_level<'a>(run: &'a Value, result: &'a Value) -> Option<&'a str> {
+    rule(run, result)?
+        .pointer("/defaultConfiguration/level")
+        .and_then(Value::as_str)
+}
+
+/// The rule a result points at, by index into the driver's rules or by the rule's own id.
+fn rule<'a>(run: &'a Value, result: &'a Value) -> Option<&'a Value> {
     let rules = run
         .pointer("/tool/driver/rules")
         .and_then(Value::as_array)?;
@@ -166,18 +227,15 @@ fn rule_default_level<'a>(run: &'a Value, result: &'a Value) -> Option<&'a str> 
         .and_then(Value::as_u64)
         .and_then(|index| usize::try_from(index).ok())
         .and_then(|index| rules.get(index));
-    let rule = match by_index {
-        Some(rule) => rule,
+    match by_index {
+        Some(rule) => Some(rule),
         None => {
             let id = result.get("ruleId").and_then(Value::as_str)?;
             rules
                 .iter()
-                .find(|rule| rule.get("id").and_then(Value::as_str) == Some(id))?
+                .find(|rule| rule.get("id").and_then(Value::as_str) == Some(id))
         }
-    };
-
-    rule.pointer("/defaultConfiguration/level")
-        .and_then(Value::as_str)
+    }
 }
 
 /// A gate's bytes as JSON, or what is wrong with them, named for the gate that printed them.

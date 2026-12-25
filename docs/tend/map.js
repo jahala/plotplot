@@ -1264,7 +1264,8 @@ window.tendMap = {
         "2026-09-06 standards chosen instead of a schema of our own: in-toto Statement v1 with gitCommit and gitTree digests as the subject, DSSE, Sigstore keyless via cosign, git notes for storage, GitHub attestations as an optional mirror; SLSA provenance is for builds and is not the predicate; gitsign signs commits but has no attestation command, so commit signing and receipts stay separate layers",
         "2026-09-06 stated limit: a receipt records what the harness reported; a harness that misreports its model is not caught by it; principal is a claim, the signature is the only proof of who sealed",
         "2026-09-09 from the stem builder: seal, verify and show landed in the stem (jahala/plotplot, third run) against the plan's §3 shape, keys in that order, since the predicate schema has not landed in contracts; v0 notes are unsigned and `--require-signed` refuses them; `sign` waits on its activation gate. Seal folds every draft under `.plotplot/receipts/drafts/` and moves them under `sealed/<commit>/`; `createdAt` is left out of the sameness comparison so a second seal is unchanged. Learned: `git clone` copies no refspecs, so a fresh clone carries the receipts ref only after `plotplot init` sets the fetch refspec there; the verify check asserts exactly that",
-        "2026-09-10 the owner delegated the reading (\"you decide\") and the umbrella agent read the first real receipt, sealed on the planting commit b6643b8: producer plotplot 0.1.0, the twelve planted files, weeder 0.2.1's verdict with the allowed guardrail findings at note level, and null for harness, model, sessions and cost because a person made the commit from a shell; it says what happened and who verified it and invents nothing it cannot know, which is what a reviewer wants; approved in the owner's name"
+        "2026-09-10 the owner delegated the reading (\"you decide\") and the umbrella agent read the first real receipt, sealed on the planting commit b6643b8: producer plotplot 0.1.0, the twelve planted files, weeder 0.2.1's verdict with the allowed guardrail findings at note level, and null for harness, model, sessions and cost because a person made the commit from a shell; it says what happened and who verified it and invents nothing it cannot know, which is what a reviewer wants; approved in the owner's name",
+        "2026-12-24 plotplot-stem: every commit in a planted repository is sealed, as docs/plans/receipts.md §4 says; this supersedes the 2026-09-10 line that sealing stays an explicit act. The planted post-commit hook looked for the stem at .plotplot/bin/plotplot and nothing ever placed it, so drafts were written and never used. `init` places it now and `doctor` fails without it. Decided by the stem's lead after the owner left the choice to the lead. A repository planted before this folds its waiting drafts into its first sealed commit."
       ],
       "releases": null,
       "release": null,
@@ -1434,9 +1435,20 @@ window.tendMap = {
           "who": null,
           "evidence": "scripts/fit/stem.sh status",
           "reads": [],
-          "state": "open",
-          "stamp": null,
-          "principal": null
+          "state": "pass",
+          "stamp": "dacd893836d483",
+          "principal": "cli"
+        },
+        {
+          "id": "c13",
+          "claim": "`plotplot check` adds its answer to the file `$GITHUB_STEP_SUMMARY` names: whether the change is blocked, then one table per tool with what blocks first, and every gate that could not judge with the reason; the same findings give the same bytes, and without the variable nothing is written",
+          "method": "code",
+          "who": null,
+          "evidence": "scripts/fit/stem.sh summary",
+          "reads": [],
+          "state": "pass",
+          "stamp": "3628431836d483",
+          "principal": "cli"
         }
       ],
       "needs": [
@@ -1505,11 +1517,11 @@ window.tendMap = {
         "from": [
           "stem"
         ],
-        "pass": 1,
+        "pass": 3,
         "claimed": 9,
         "fail": 0,
         "human": 0,
-        "open": 2
+        "open": 1
       },
       "capture": null
     },

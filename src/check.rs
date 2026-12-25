@@ -42,6 +42,8 @@ use crate::lock::{self, Lock};
 use crate::process::{Ended, drain, reader, wait_until};
 use crate::{layout, manifest, sarif};
 
+pub mod summary;
+
 /// Every gate ran, and none of them blocked.
 pub const CLEAN: i32 = 0;
 /// A run carried a block-level result.
@@ -476,10 +478,15 @@ impl std::fmt::Display for Format {
 /// carries the same reason in its own column, and the repetition is the point: exit 3 is the
 /// stem refusing to say a tree is clean, and that reason must survive a run whose stdout was
 /// captured into a log file.
+///
+/// `summary` is the file a workflow shows beside its run, when there is one. The answer is
+/// added to it for the person reading the pull request. A summary that cannot be written is
+/// said on stderr and changes no exit code: the change was judged all the same.
 pub fn run_face(
     root: &Path,
     args: &CheckArgs,
     format: Format,
+    summary: Option<&Path>,
     stdout: &mut dyn Write,
     stderr: &mut dyn Write,
 ) -> i32 {
@@ -501,9 +508,11 @@ pub fn run_face(
         }
         Err(error) => {
             let _ = writeln!(stderr, "{error}");
+            add(summary, &summary::refusal(&error.to_string()), stderr);
             return CANNOT;
         }
     };
+    add(summary, &summary::page(&outcomes, summary::LIMIT), stderr);
 
     let text = match format {
         Format::Sarif => match serde_json::to_string_pretty(&merged(&outcomes)) {
@@ -526,6 +535,23 @@ pub fn run_face(
         }
     }
     code(&outcomes)
+}
+
+/// Add `page` to the end of the summary file, which other steps' tools may have written to.
+fn add(file: Option<&Path>, page: &str, stderr: &mut dyn Write) {
+    let Some(file) = file else { return };
+    let added = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(file)
+        .and_then(|mut open| open.write_all(page.as_bytes()));
+    if let Err(error) = added {
+        let _ = writeln!(
+            stderr,
+            "the summary was not written: {}: {error}",
+            file.display()
+        );
+    }
 }
 
 /// The gates a planted repository declares, read from its manifests.
