@@ -7,16 +7,22 @@ on:
   push:
     branches: [master]
     paths:
+      - AGENTS.md
       - Cargo.toml
       - Cargo.lock
+      - build.rs
+      - rust-toolchain.toml
       - src/**
       - tests/**
       - contracts/**
       - .github/workflows/**
   pull_request:
     paths:
+      - AGENTS.md
       - Cargo.toml
       - Cargo.lock
+      - build.rs
+      - rust-toolchain.toml
       - src/**
       - tests/**
       - contracts/**

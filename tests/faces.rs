@@ -182,13 +182,16 @@ fn session_end_emission_completes_under_two_hundred_milliseconds() {
     let temp = tempfile::tempdir().expect("a temporary root");
     let root = temp.path();
     let clock = Pinned(PINNED);
-    run_claude_session(root, &clock);
+    let state = layout::friction_state(root, CLAUDE_SESSION);
 
-    // The fastest of a few, because a busy machine only ever adds time to a run.
+    // The fastest of a few, because a busy machine only ever adds time to a run. Each end is
+    // the end of a session that ran, because an end with no state left has less to do.
     let budget = Duration::from_millis(200);
     let end = fixture(Harness::Claude, "SessionEnd");
     let fastest = (0..10)
         .map(|_| {
+            run_claude_session(root, &clock);
+            assert!(state.exists(), "the session left state for its end to read");
             let start = Instant::now();
             friction::emit(root, &end, &clock).expect("emit");
             start.elapsed()
