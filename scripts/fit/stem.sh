@@ -37,6 +37,11 @@
 #                                    temporary home's queue, with the command that answers it;
 #                                    says so when nothing waits; and answers 3 with nothing on
 #                                    stdout when hedge is not on PATH
+#   scripts/fit/stem.sh summary      `plotplot check` adds its answer to the file
+#                                    `$GITHUB_STEP_SUMMARY` names: a table by the pinned weeder
+#                                    with what blocks first, the same bytes on a second run, and
+#                                    the reason when the judge is gone; without the variable it
+#                                    writes nothing
 #
 # Exit 0 on pass, non-zero with a reason on failure. Every check builds the crate in release
 # mode once, then runs in a fresh temporary directory with HOME and CODEX_HOME pointed at a
@@ -2221,6 +2226,62 @@ check_status() {
 }
 
 # ---------------------------------------------------------------------------------------
+# summary: the page a workflow's run shows, from the pinned judge's own findings
+# ---------------------------------------------------------------------------------------
+
+check_summary() {
+  require git jq node
+  build_stem
+
+  [ -d "$ROOT/node_modules/smol-toml" ] \
+    || fail "the fit runner's lock reader needs smol-toml; run 'npm ci' in $ROOT first"
+
+  local tmp repo page status
+  scratch
+  tmp="$SCRATCH_DIR"
+  repo="$tmp/repo"
+  page="$tmp/page.md"
+  plant_check_fixture "$repo"
+  git -C "$repo" rm -q tests/parser.test.ts || fail "could not delete the fixture's test file"
+
+  # 1. Outside a step the check says nothing about a summary and writes none.
+  ( cd "$repo" && env -u GITHUB_STEP_SUMMARY "$STEM" check ) >"$tmp/outside.json" 2>"$tmp/outside.err"
+  status=$?
+  [ "$status" -eq 2 ] || { cat "$tmp/outside.err" >&2; fail "plotplot check exited $status on a deleted test file, not 2"; }
+  [ ! -e "$page" ] || fail "a summary was written outside a step"
+  ok "without the variable: exit 2, no summary"
+
+  # 2. In a step the same answer comes back, and the page shows the block first.
+  ( cd "$repo" && GITHUB_STEP_SUMMARY="$page" "$STEM" check ) >"$tmp/inside.json" 2>"$tmp/inside.err"
+  status=$?
+  [ "$status" -eq 2 ] || { cat "$tmp/inside.err" >&2; fail "plotplot check exited $status in a step, not 2"; }
+  cmp -s "$tmp/outside.json" "$tmp/inside.json" || fail "the log differs inside a step"
+  grep -q "blocks\{0,1\} this change\.$" "$page" || { cat "$page" >&2; fail "the page does not say the change is blocked"; }
+  grep -qx "### $CHECK_JUDGE" "$page" || { cat "$page" >&2; fail "the page has no table for $CHECK_JUDGE"; }
+  grep "^| " "$page" | sed -n 3p | grep -q "^| \*\*blocks\*\* | " \
+    || { cat "$page" >&2; fail "the first row is not one that blocks"; }
+  [ "$(grep -c "^| \*\*blocks\*\* | " "$page")" -eq "$(log_blocks "$tmp/inside.json")" ] \
+    || { cat "$page" >&2; fail "the page and the log disagree on how many findings block"; }
+  ok "in a step: exit 2, the same log, and a table by $CHECK_JUDGE with what blocks first"
+
+  # 3. The same findings give the same bytes.
+  ( cd "$repo" && GITHUB_STEP_SUMMARY="$tmp/again.md" "$STEM" check ) >"$tmp/again.json" 2>"$tmp/again.err"
+  cmp -s "$page" "$tmp/again.md" || { diff "$page" "$tmp/again.md" >&2; fail "a second run wrote other bytes"; }
+  ok "a second run writes the same bytes"
+
+  # 4. A judge that is gone is on the page, with the reason.
+  mv "$repo/.plotplot/bin/$CHECK_JUDGE" "$tmp/$CHECK_JUDGE.withdrawn" \
+    || fail "could not take the judge out of the fixture"
+  ( cd "$repo" && GITHUB_STEP_SUMMARY="$tmp/gone.md" "$STEM" check ) >"$tmp/gone.json" 2>"$tmp/gone.err"
+  status=$?
+  [ "$status" -eq 3 ] || { cat "$tmp/gone.err" >&2; fail "plotplot check exited $status with the judge removed, not 3"; }
+  grep -q "^Could not judge: " "$tmp/gone.md" || { cat "$tmp/gone.md" >&2; fail "the page does not say the judge is missing"; }
+  ok "judge removed: exit 3, and the page says who could not judge"
+
+  echo "stem.sh summary: pass"
+}
+
+# ---------------------------------------------------------------------------------------
 
 case "${1:-}" in
   bundles) check_bundles ;;
@@ -2232,8 +2293,9 @@ case "${1:-}" in
   doctor-live) check_doctor_live ;;
   platform) check_platform ;;
   status) check_status ;;
+  summary) check_summary ;;
   *)
-    echo "usage: stem.sh {bundles | hook-faces | lock | check | init | context | doctor-live | platform | status}" >&2
+    echo "usage: stem.sh {bundles | hook-faces | lock | check | init | context | doctor-live | platform | status | summary}" >&2
     exit 2
     ;;
 esac

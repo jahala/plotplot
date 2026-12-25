@@ -369,7 +369,14 @@ pub fn run(args: Args, root: &Path, stdout: &mut dyn Write, stderr: &mut dyn Wri
         Face::Init(face) => init::run(root, &face, search_path().as_deref(), stdout, stderr),
         Face::Check(face) => {
             let format = face.format.unwrap_or_else(chosen_format);
-            check::run_face(root, &face, format, stdout, stderr)
+            check::run_face(
+                root,
+                &face,
+                format,
+                step_summary().as_deref(),
+                stdout,
+                stderr,
+            )
         }
         Face::Lock { command } => lock::run(root, &command, stdout, stderr),
         Face::Status => status::run_face(search_path().as_deref(), stdout, stderr),
@@ -416,6 +423,13 @@ fn payload_on_stdin() -> std::io::Result<String> {
 /// own.
 fn search_path() -> Option<OsString> {
     std::env::var_os("PATH")
+}
+
+/// The file GitHub shows beside a workflow's run, when this process is a step of one.
+fn step_summary() -> Option<PathBuf> {
+    std::env::var_os("GITHUB_STEP_SUMMARY")
+        .filter(|file| !file.is_empty())
+        .map(PathBuf::from)
 }
 
 /// What `--format` defaults to: a table for a person at a terminal, SARIF for anything that
