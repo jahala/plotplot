@@ -86,6 +86,10 @@ jobs:
           # A gate that judges a diff needs the base of the pull request, not one commit.
           fetch-depth: 0
           persist-credentials: false
+          # GitHub turns a fork's pull request away on this trigger unless a workflow says it
+          # knows the risk. The risk is running what the fork wrote, and no step here does: the
+          # tree is only read. Keep the steps you add that way.
+          allow-unsafe-pr-checkout: true
 
 {plant}
 
