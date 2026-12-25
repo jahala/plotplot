@@ -13,8 +13,16 @@ use crate::sarif::{self, Finding};
 /// What GitHub accepts from one step, in bytes. A longer page is not shown at all.
 pub const LIMIT: usize = 1024 * 1024;
 
-/// What is kept free under the limit for the lines after a table that was cut short.
-const RESERVE: usize = 64 * 1024;
+/// What is kept free under the limit for what follows a full table: the names and the reasons
+/// of the other gates, which [`LONGEST`] bounds.
+const RESERVE: usize = 256 * 1024;
+
+/// The most one name, reason or message may take, in bytes. A gate can print without end, and
+/// one endless text would otherwise cost the reader the whole page.
+const LONGEST: usize = 4 * 1024;
+
+/// What stands after a text that was cut.
+const CUT: &str = " (cut here; the log of this step has all of it)";
 
 const TITLE: &str = "## plotplot check\n\n";
 
@@ -112,22 +120,29 @@ fn row(finding: &Finding<'_>) -> String {
 }
 
 /// Text on one line that GitHub shows as it is written: no cell ends early, and no tag,
-/// image, mention, formula or link to another site is made of it.
+/// image, mention, formula or link to another site is made of it. A text longer than
+/// [`LONGEST`] is cut there and says so.
 ///
 /// A backslash holds back Markdown itself. GitHub looks for mentions, issue numbers, formulas
 /// and addresses once more in the finished page, where the backslash is gone, so the sign
 /// each of those starts at stands in an element of its own.
 fn escaped(text: &str) -> String {
-    let mut safe = String::with_capacity(text.len());
+    let mut safe = String::new();
     for c in one_line(&text.replace(char::is_control, " ")).chars() {
+        let end = safe.len();
         if "@#$".contains(c) || (c == '.' && ends_in_www(&safe)) {
             let _ = write!(safe, "<span>{c}</span>");
-            continue;
+        } else {
+            if "\\`*_[]<>&|~!:".contains(c) {
+                safe.push('\\');
+            }
+            safe.push(c);
         }
-        if "\\`*_[]<>&|~!:".contains(c) {
-            safe.push('\\');
+        if safe.len() > LONGEST {
+            safe.truncate(end);
+            safe.push_str(CUT);
+            break;
         }
-        safe.push(c);
     }
     safe
 }
@@ -261,5 +276,47 @@ mod tests {
         );
         assert!(cut.starts_with("## plotplot check\n\n5000 findings block this change.\n"));
         assert!(cut.ends_with("### petals\n\nNo findings.\n"));
+    }
+
+    #[test]
+    fn a_reason_too_long_to_read_is_cut_and_says_so() {
+        // The sign that takes the most room once it is escaped, from every gate at once, and
+        // after a table that is full.
+        let endless = "@".repeat(2_000_000);
+        let many: Vec<Value> = (0..5_000)
+            .map(|n| result("error", "a.rs", &format!("{n} {}", "word ".repeat(60))))
+            .collect();
+        let mut outcomes = vec![gate("weeder", json!(many))];
+        outcomes.extend((0..10).map(|_| unable(&endless, &endless)));
+
+        for page in [page(&outcomes, LIMIT), refusal(&endless)] {
+            assert!(page.len() <= LIMIT, "{}", page.len());
+            assert!(
+                page.ends_with("<span>@</span> (cut here; the log of this step has all of it)\n"),
+                "{}",
+                &page[page.len() - 200..]
+            );
+        }
+    }
+
+    #[test]
+    fn an_endless_finding_keeps_its_row_and_the_rows_after_it() {
+        let endless = "word ".repeat(400_000);
+        let findings = json!([
+            result("error", "a.rs", &endless),
+            result("error", "b.rs", "short"),
+        ]);
+        let page = page(&[gate("weeder", findings)], LIMIT);
+        assert!(page.contains(&format!("{CUT} |\n| **blocks** | T1 | b.rs:4 | short |\n")));
+    }
+
+    #[test]
+    fn a_reason_that_can_be_read_is_whole() {
+        let reason = "word ".repeat(200);
+        let page = page(&[unable("petals", &reason)], LIMIT);
+        assert!(
+            page.ends_with(&format!("{}\n", reason.trim_end())),
+            "{page}"
+        );
     }
 }
